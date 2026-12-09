@@ -1,10 +1,16 @@
 // Scansioni: live progress, quick/full scan, automatic interval, history with errors.
-import { api, h, clear, card, pageHead, actionBtn, every, num, plural, dateTime, ago, until, duration, phaseLabel, toast, toastError, modal }
+import { api, h, clear, card, pageHead, actionBtn, every, num, plural, dateTime, ago, until, duration, phaseLabel, toast, toastError, modal, t }
   from "../ui.js";
 import { news } from "./overview.js";
 
-export const INTERVALS = [[0, "Solo a mano"], [15, "Ogni 15 minuti"], [30, "Ogni 30 minuti"], [60, "Ogni ora"],
-  [180, "Ogni 3 ore"], [360, "Ogni 6 ore"], [720, "Ogni 12 ore"], [1440, "Una volta al giorno"]];
+const INTERVALS = [[0, "interval.manual"], [15, "interval.m15"], [30, "interval.m30"], [60, "interval.h1"],
+  [180, "interval.h3"], [360, "interval.h6"], [720, "interval.h12"], [1440, "interval.day"]];
+
+/** [[minutes, label]] for the interval select, plus the current value if it isn't one of the presets. */
+export function intervalOptions(current) {
+  const opts = INTERVALS.map(([m, key]) => [m, t(key)]);
+  return INTERVALS.some(([m]) => m === current) ? opts : [...opts, [current, t("interval.custom", { n: current })]];
+}
 
 export function render(main) {
   const live = h("div");
@@ -12,25 +18,24 @@ export function render(main) {
   const interval = h("select", { style: { width: "auto" }, onchange: async () => {
     try {
       await api("/api/admin/settings", { method: "PUT", body: { scan_minutes: Number(interval.value) } });
-      toast("Intervallo salvato");
+      toast(t("interval.saved"));
     } catch (e) { toastError(e); }
   } });
   api("/api/admin/settings").then((s) => {
-    const opts = INTERVALS.some(([m]) => m === s.scan_minutes) ? INTERVALS : [...INTERVALS, [s.scan_minutes, `Ogni ${s.scan_minutes} minuti`]];
-    clear(interval, opts.map(([m, label]) => h("option", { value: m, selected: m === s.scan_minutes }, label)));
+    clear(interval, intervalOptions(s.scan_minutes).map(([m, label]) => h("option", { value: m, selected: m === s.scan_minutes }, label)));
   }).catch(toastError);
 
   main.append(
-    pageHead("Scansioni", "Filmografo cerca da solo i nuovi file; qui puoi anche avviarlo a mano.",
-      actionBtn("Scansione rapida", () => start(false), { kind: "primary", iconName: "scan" }),
-      actionBtn("Scansione completa", async () => {
-        if (await confirmFull()) await start(true);
+    pageHead(t("nav.scans"), t("scans.subtitle"),
+      actionBtn(t("scans.quick"), () => startScan(false), { kind: "primary", iconName: "scan" }),
+      actionBtn(t("scans.full"), async () => {
+        if (await confirmFull()) await startScan(true);
       })),
     h("div", { class: "stack" },
       live,
-      card("Scansione automatica", "Quanto spesso controllare se ci sono file nuovi o cambiati.", null,
+      card(t("scans.auto"), t("scans.autoSub"), null,
         h("div", { class: "row" }, interval)),
-      card("Ultime scansioni", null, null, history)));
+      card(t("scans.recent"), null, null, history)));
 
   let lastId = null;
   const stopLive = every(2000, async () => {
@@ -45,60 +50,61 @@ function confirmFull() {
   return new Promise((resolve) => {
     let ok = false;
     modal({
-      title: "Scansione completa?", narrow: true,
-      body: h("p", { class: "muted", style: { margin: 0 } },
-        "Rilegge le informazioni tecniche di tutti i file (codec, audio, sottotitoli). Serve solo se qualcosa sembra sbagliato: " +
-        "con molti file può richiedere parecchi minuti."),
-      actions: [["Annulla", () => {}, { kind: "ghost" }], ["Avvia", () => { ok = true; resolve(true); }, { kind: "primary" }]],
+      title: t("scans.fullConfirm"), narrow: true,
+      body: h("p", { class: "muted", style: { margin: 0 } }, t("scans.fullConfirmText")),
+      actions: [[t("common.cancel"), () => {}, { kind: "ghost" }], [t("scans.start"), () => { ok = true; resolve(true); }, { kind: "primary" }]],
       onClose: () => { if (!ok) resolve(false); },
     });
   });
 }
 
-async function start(full) {
+/** Starts a quick or full scan of every folder; also used by Settings after a metadata language change. */
+export async function startScan(full) {
   const r = await api("/api/admin/scan", { method: "POST", body: { full } });
-  toast(r.started ? (full ? "Scansione completa avviata" : "Scansione avviata") : "C'è già una scansione in corso");
+  toast(r.started ? (full ? t("scan.fullStarted") : t("scan.started")) : t("scan.alreadyRunning"));
 }
 
 function drawLive(el, s) {
   if (!s.running) {
-    clear(el, card("Stato", null, null, h("div", { class: "row" },
-      h("span", { class: "dot ok" }), h("span", {}, "Nessuna scansione in corso"),
+    clear(el, card(t("scans.status"), null, null, h("div", { class: "row" },
+      h("span", { class: "dot ok" }), h("span", {}, t("scans.idle")),
       h("span", { class: "spacer" }),
-      h("span", { class: "muted small" }, s.next_at ? `Prossima automatica ${until(s.next_at)}` : "Scansione automatica disattivata"))));
+      h("span", { class: "muted small" }, s.next_at ? t("scan.nextAuto", { when: until(s.next_at) }) : t("scans.autoOff")))));
     return;
   }
   const pct = s.files_total ? Math.round((100 * s.files_seen) / s.files_total) : 0;
-  clear(el, card("Scansione in corso", `${s.full ? "Completa" : "Rapida"}${s.library ? ` · ${s.library}` : " · tutte le cartelle"} · avviata ${ago(s.started_at)}`, null,
+  const sub = t("scans.runningSub", { kind: s.full ? t("scans.kindFull") : t("scans.kindQuick"),
+    where: s.library || t("scans.allFolders"), ago: ago(s.started_at) });
+  clear(el, card(t("scans.running"), sub, null,
     h("div", { class: "row" }, h("span", { class: "dot live" }), h("strong", {}, phaseLabel(s.phase)), h("span", { class: "spacer" }),
-      h("span", { class: "muted" }, s.files_total ? `${num(s.files_seen)} di ${num(s.files_total)} file · ${pct}%` : "")),
+      h("span", { class: "muted" }, s.files_total ? t("scans.progress", { seen: num(s.files_seen), total: num(s.files_total), pct }) : "")),
     h("div", { class: "bar", style: { margin: "12px 0" } }, h("div", { style: { width: `${pct}%` } })),
-    h("div", { class: "muted small" }, `${plural(s.files_probed, "file analizzato", "file analizzati")}`,
-      s.errors.length ? ` · ${plural(s.errors.length, "errore", "errori")}` : "")));
+    h("div", { class: "muted small" }, plural(s.files_probed, "count.fileProbed"),
+      s.errors.length ? ` · ${plural(s.errors.length, "count.error")}` : "")));
 }
 
 function drawHistory(el, rows) {
-  if (!rows.length) { clear(el, h("p", { class: "empty" }, "Ancora nessuna scansione.")); return; }
+  if (!rows.length) { clear(el, h("p", { class: "empty" }, t("scans.none"))); return; }
   clear(el, h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Quando", "Tipo", "Durata", "File", "Novità", "Errori"].map((t) => h("th", {}, t)))),
+    h("thead", {}, h("tr", {}, ["col.when", "col.type", "col.duration", "col.files", "col.news", "col.errors"].map((k) => h("th", {}, t(k))))),
     h("tbody", {}, rows.map((r) => h("tr", {},
       h("td", { style: { whiteSpace: "nowrap" } }, h("div", {}, dateTime(r.started_at)), h("div", { class: "faint small" }, ago(r.finished_at))),
-      h("td", {}, h("span", { class: ["chip", r.trigger === "auto" ? "" : "accent"] }, r.trigger === "auto" ? "Automatica" : "A mano"),
-        " ", r.full ? h("span", { class: "chip" }, "Completa") : null,
+      h("td", {}, h("span", { class: ["chip", r.trigger === "auto" ? "" : "accent"] }, r.trigger === "auto" ? t("scans.triggerAuto") : t("scans.triggerManual")),
+        " ", r.full ? h("span", { class: "chip" }, t("scans.kindFull")) : null,
         r.library ? h("div", { class: "faint small", style: { marginTop: "4px" }, title: r.library },
-          `Solo ${r.library.split(/[\\/]/).filter(Boolean).pop()}`) : null),
+          t("scans.onlyFolder", { name: r.library.split(/[\\/]/).filter(Boolean).pop() })) : null),
       h("td", {}, duration(r.finished_at - r.started_at)),
-      h("td", {}, num(r.files_seen), r.files_probed ? h("div", { class: "faint small" }, `${num(r.files_probed)} analizzati`) : null),
+      h("td", {}, num(r.files_seen), r.files_probed ? h("div", { class: "faint small" }, t("scans.probed", { n: num(r.files_probed) })) : null),
       h("td", {}, news(r)),
       h("td", {}, r.errors.length
-        ? h("a", { href: "javascript:void 0", onclick: () => showErrors(r) }, plural(r.errors.length, "errore", "errori"))
+        ? h("a", { href: "javascript:void 0", onclick: () => showErrors(r) }, plural(r.errors.length, "count.error"))
         : h("span", { class: "faint" }, "—"))))))));
 }
 
 function showErrors(r) {
   modal({
-    title: `Errori della scansione · ${dateTime(r.started_at)}`,
+    title: t("scans.errorsTitle", { when: dateTime(r.started_at) }),
     body: h("div", { class: "logs", style: { height: "auto", maxHeight: "60vh" } }, r.errors.map((e) => h("div", { class: "l ERROR" }, e))),
-    actions: [["Chiudi", () => {}, { kind: "primary" }]],
+    actions: [[t("common.close"), () => {}, { kind: "primary" }]],
   });
 }

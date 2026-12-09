@@ -23,6 +23,8 @@ from pydantic import BaseModel
 
 from . import db, library, logbuffer, naming, scanner, store
 from .config import settings
+from . import i18n
+from .i18n import t
 from .store import SESSION_COOKIE
 from .tmdb import TMDB, client as tmdb_client
 from .version import VERSION
@@ -45,7 +47,7 @@ def _bearer_ok(request: Request) -> bool:
 def require_admin(request: Request) -> None:
     if store.valid_session(request.cookies.get(SESSION_COOKIE)) or _bearer_ok(request):
         return
-    raise HTTPException(401, "setup" if not store.has_password() else "accesso richiesto")
+    raise HTTPException(401, "setup" if not store.has_password() else t("accesso richiesto"))
 
 
 router = APIRouter(prefix="/api/admin")
@@ -75,25 +77,25 @@ def _check_rate(ip: str) -> None:
     while q and q[0] < time.time() - FAILURE_WINDOW_S:
         q.popleft()
     if len(q) >= MAX_FAILURES:
-        raise HTTPException(429, "troppi tentativi: riprova tra qualche minuto")
+        raise HTTPException(429, t("troppi tentativi: riprova tra qualche minuto"))
 
 
 def _validate_password(pw: str) -> None:
     if len(pw) < 6:
-        raise HTTPException(400, "la password deve avere almeno 6 caratteri")
+        raise HTTPException(400, t("la password deve avere almeno 6 caratteri"))
 
 
 @router.get("/session")
 def session(request: Request):
     return {"setup": not store.has_password(),
             "logged_in": store.valid_session(request.cookies.get(SESSION_COOKIE)) or _bearer_ok(request),
-            "version": VERSION}
+            "version": VERSION, "panel_language": store.panel_language()}
 
 
 @router.post("/setup")
 def setup(body: PasswordIn, response: Response):
     if store.has_password():
-        raise HTTPException(409, "la password è già impostata")
+        raise HTTPException(409, t("la password è già impostata"))
     _validate_password(body.password)
     store.set_password(body.password)
     _set_cookie(response)
@@ -108,7 +110,7 @@ def login(body: PasswordIn, request: Request, response: Response):
     if not store.check_password(body.password):
         _failures[ip].append(time.time())
         log.warning("control panel: wrong password from %s", ip)
-        raise HTTPException(401, "password errata")
+        raise HTTPException(401, t("password errata"))
     _failures.pop(ip, None)
     _set_cookie(response)
     return {"ok": True}
@@ -123,7 +125,7 @@ def logout(response: Response):
 @router.post("/password", dependencies=[admin])
 def change_password(body: ChangePasswordIn, response: Response):
     if not store.check_password(body.current):
-        raise HTTPException(400, "la password attuale non è corretta")
+        raise HTTPException(400, t("la password attuale non è corretta"))
     _validate_password(body.new)
     store.set_password(body.new)  # signs every other browser out
     _set_cookie(response)
@@ -213,9 +215,9 @@ def _inside_root(path: Path) -> Path:
     try:
         p = path.resolve()
     except OSError:
-        raise HTTPException(400, "percorso non valido")
+        raise HTTPException(400, t("percorso non valido"))
     if p != root and root not in p.parents:
-        raise HTTPException(400, f"la cartella deve trovarsi dentro {root}")
+        raise HTTPException(400, t("la cartella deve trovarsi dentro {root}", root=root))
     return p
 
 
@@ -273,7 +275,7 @@ def _background_scan(full: bool = False, library_id: str | None = None) -> None:
 def add_library(body: LibraryIn):
     p = _inside_root(Path(body.path))
     if not p.is_dir():
-        raise HTTPException(400, "la cartella non esiste")
+        raise HTTPException(400, t("la cartella non esiste"))
     try:
         lib = store.add_library(str(p), body.kind)
     except ValueError as e:
@@ -287,7 +289,7 @@ def add_library(body: LibraryIn):
 def update_library(lib_id: str, body: LibraryPatch):
     before = store.library(lib_id)
     if before is None:
-        raise HTTPException(404, "cartella non trovata")
+        raise HTTPException(404, t("cartella non trovata"))
     try:
         lib = store.update_library(lib_id, kind=body.kind, enabled=body.enabled)
     except ValueError as e:
@@ -309,7 +311,7 @@ def update_library(lib_id: str, body: LibraryPatch):
 def remove_library(lib_id: str):
     lib = store.library(lib_id)
     if lib is None:
-        raise HTTPException(404, "cartella non trovata")
+        raise HTTPException(404, t("cartella non trovata"))
     store.remove_library(lib_id)
     log.info("folder removed: %s", lib["path"])
     _background_scan()  # its titles disappear; progress and lists stay in the database
@@ -320,15 +322,15 @@ def remove_library(lib_id: str):
 def browse(path: str | None = None):
     root = settings.browse_root.resolve()
     if not root.is_dir():
-        raise HTTPException(404, f"{root} non è accessibile dal server")
+        raise HTTPException(404, t("{root} non è accessibile dal server", root=root))
     target = _inside_root(Path(path) if path else root)
     if not target.is_dir():
-        raise HTTPException(404, "cartella non trovata")
+        raise HTTPException(404, t("cartella non trovata"))
     dirs = []
     try:
         entries = sorted(os.scandir(target), key=lambda e: e.name.lower())
     except OSError as e:
-        raise HTTPException(403, f"impossibile leggere la cartella: {e.strerror}")
+        raise HTTPException(403, t("impossibile leggere la cartella: {error}", error=e.strerror))
     for e in entries:
         try:
             if not e.is_dir() or _hidden(e.name, target == root):
@@ -356,7 +358,7 @@ class ScanIn(BaseModel):
 @router.post("/scan", dependencies=[admin])
 def start_scan(body: ScanIn):
     if body.library_id and store.library(body.library_id) is None:
-        raise HTTPException(404, "cartella non trovata")
+        raise HTTPException(404, t("cartella non trovata"))
     s = scanner.status
     already = s.running
     if not already:
@@ -431,7 +433,7 @@ def item_detail(item_id: int):
     with db.connect() as con:
         d = library.detail(con, item_id)
         if d is None:
-            raise HTTPException(404, "non trovato")
+            raise HTTPException(404, t("non trovato"))
         r = con.execute("SELECT i.*, s.title AS show_title FROM item i LEFT JOIN item s ON s.id=i.parent_id "
                         "WHERE i.id=?", (item_id,)).fetchone()
         files = []
@@ -456,7 +458,7 @@ def item_detail(item_id: int):
         paths = scanner.item_paths(con, item_id)
         overrides = [dict(o) for o in con.execute(
             f"SELECT * FROM override WHERE path IN ({','.join('?' * len(paths))})", paths)] if paths else []
-        lists = [dict(x) for x in con.execute(
+        lists = [{"id": x["id"], "name": library.list_name(x["id"], x["name"])} for x in con.execute(
             "SELECT l.id, l.name FROM list_item li JOIN list l ON l.id=li.list_id WHERE li.item_id=?", (item_id,))]
     d.update(files_all=files, episodes=episodes, overrides=overrides, lists=lists, show_title=r["show_title"],
              added_at=r["added_at"], meta_at=r["meta_at"], parent_id=r["parent_id"])
@@ -472,7 +474,7 @@ def match(item_id: int, body: MatchIn):
     with db.connect() as con:
         r = con.execute("SELECT type, parent_id FROM item WHERE id=?", (item_id,)).fetchone()
     if r is None:
-        raise HTTPException(404, "non trovato")
+        raise HTTPException(404, t("non trovato"))
     # An episode is matched through its series.
     target = r["parent_id"] if r["type"] == "episode" and r["parent_id"] else item_id
     with db.connect() as con:
@@ -492,7 +494,7 @@ def refresh(item_id: int):
     with db.connect() as con:
         paths = scanner.item_paths(con, item_id)
     if not paths:
-        raise HTTPException(404, "nessun file per questo titolo")
+        raise HTTPException(404, t("nessun file per questo titolo"))
     n = scanner.rematch(paths)
     return {"refreshed": n}
 
@@ -528,7 +530,7 @@ def cleanup_missing(item_id: int | None = None):
 def tmdb_search(q: str = Query(min_length=1), kind: str = "movie", year: int | None = None):
     c = tmdb_client()
     if not c.enabled:
-        raise HTTPException(400, "imposta prima il token TMDB")
+        raise HTTPException(400, t("imposta prima il token TMDB"))
     return c.search("movie" if kind == "movie" else "show", q, year)
 
 
@@ -552,24 +554,30 @@ def get_settings():
     tok = store.tmdb_token()
     return {"tmdb_token_set": bool(tok), "tmdb_token_hint": tok[-4:] if len(tok) > 8 else "",
             "language": store.language(), "languages": LANGUAGES, "scan_minutes": store.scan_minutes(),
-            "app_token": store.app_token(), "browse_root": str(settings.browse_root), "version": VERSION}
+            "app_token": store.app_token(), "browse_root": str(settings.browse_root), "version": VERSION,
+            "panel_language": store.panel_language()}
 
 
 class SettingsIn(BaseModel):
     tmdb_token: str | None = None
     language: str | None = None
     scan_minutes: int | None = None
+    panel_language: str | None = None
 
 
 @router.put("/settings", dependencies=[admin])
 def put_settings(body: SettingsIn):
     if body.language is not None:
         if body.language not in LANGUAGES:
-            raise HTTPException(400, "lingua non supportata")
+            raise HTTPException(400, t("lingua non supportata"))
         store.put("language", body.language)
+    if body.panel_language is not None:
+        if body.panel_language not in i18n.LANGS:
+            raise HTTPException(400, t("lingua non supportata"))
+        store.put("panel_language", body.panel_language)
     if body.scan_minutes is not None:
         if not 0 <= body.scan_minutes <= 24 * 60:
-            raise HTTPException(400, "intervallo non valido (0–1440 minuti)")
+            raise HTTPException(400, t("intervallo non valido (0–1440 minuti)"))
         store.put("scan_minutes", body.scan_minutes)
     if body.tmdb_token is not None:
         store.put("tmdb_token", body.tmdb_token.strip())

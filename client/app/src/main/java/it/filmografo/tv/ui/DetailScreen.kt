@@ -86,7 +86,7 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 if (d.type == "episode") {
-                    Text("${d.showTitle ?: ""}  ·  Stagione ${d.season ?: 0}, episodio ${d.episode ?: 0}",
+                    Text("${d.showTitle ?: ""}  ·  " + Lang.s.seasonEpisode(d.season ?: 0, d.episode ?: 0),
                         color = pal.accent, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                 }
@@ -98,10 +98,10 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 MetaLine(listOf(
                     d.year?.toString(), formatRuntime(d.runtimeMin), d.genres.take(3).joinToString(", ").ifEmpty { null },
-                    d.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, if (d.criterion) "Criterion" else null,
+                    d.rating?.takeIf { it > 0 }?.let { String.format(Lang.locale, "★ %.1f", it) }, if (d.criterion) "Criterion" else null,
                 ))
                 if (d.directors.isNotEmpty()) {
-                    Text((if (d.type == "movie") "Regia di " else "Creata da ") + d.directors.joinToString(", "),
+                    Text((if (d.type == "movie") Lang.s.directedBy else Lang.s.createdBy) + d.directors.joinToString(", "),
                         color = pal.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
                 }
                 file?.let { Badges(it.info.badges, Modifier.padding(top = 14.dp)) }
@@ -120,15 +120,15 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                     .onFocusChanged { if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
                         scope.launch { listState.animateScrollToItem(0) } }) {
                     if (file == null) {
-                        Text("File non disponibile", color = pal.muted)
+                        Text(Lang.s.fileUnavailable, color = pal.muted)
                     } else {
-                        PillButton(if (resumeMs > 0) "Riprendi da ${formatTime(resumeMs)}" else "Riproduci",
+                        PillButton(if (resumeMs > 0) Lang.s.resumeFrom(formatTime(resumeMs)) else Lang.s.play,
                             { nav.play(d.id, file.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
-                        if (resumeMs > 0) PillButton("Dall'inizio", { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
-                        if (d.files.size > 1) PillButton(file.edition ?: "Versione ${fileIndex + 1}", { pickVersion = true },
+                        if (resumeMs > 0) PillButton(Lang.s.fromStart, { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
+                        if (d.files.size > 1) PillButton(file.edition ?: Lang.s.version(fileIndex + 1), { pickVersion = true },
                             icon = Icons.Outlined.Layers)
                     }
-                    PillButton(if (d.inWatchlist) "In lista" else "Da vedere", {
+                    PillButton(if (d.inWatchlist) Lang.s.inWatchlist else Lang.s.addToWatchlist, {
                         scope.launch {
                             runCatching {
                                 if (d.inWatchlist) Graph.api.removeFromList(Api.WATCHLIST, d.id)
@@ -137,15 +137,15 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                             onChanged()
                         }
                     }, icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
-                    PillButton(if (d.watched) "Visto" else "Segna come visto", {
+                    PillButton(if (d.watched) Lang.s.watched else Lang.s.markWatched, {
                         scope.launch { runCatching { Graph.api.setWatched(d.id, !d.watched) }; onChanged() }
                     }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
-                    if (d.type == "episode" && d.showId != null) PillButton("Serie", { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
+                    if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
                 }
             }
             if (file != null) item { TechInfo(file) }
             if (d.collection != null) item {
-                PillButton("Saga: ${d.collection}", { nav.collection("saga:${d.collection}") })
+                PillButton(Lang.s.saga(d.collection), { nav.collection("saga:${d.collection}") })
             }
             if (d.cast.isNotEmpty()) item { CastRow(d) }
         }
@@ -164,15 +164,15 @@ private fun VersionDialog(files: List<MediaFile>, current: Int, onPick: (Int) ->
             Modifier.width(620.dp).background(pal.surface, CardShape).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Scegli la versione", style = MaterialTheme.typography.headlineSmall, color = pal.text)
+            Text(Lang.s.chooseVersion, style = MaterialTheme.typography.headlineSmall, color = pal.text)
             Spacer(Modifier.height(4.dp))
             files.forEachIndexed { i, f ->
                 Tile({ onPick(i) }, Modifier.fillMaxWidth().let { if (i == current) it.focusRequester(first) else it },
                     focusedScale = 1.02f, container = if (i == current) pal.surfaceHigh else pal.surface) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.edition ?: "Versione ${i + 1}", color = pal.text, style = MaterialTheme.typography.titleMedium)
-                            Text(f.info.badges.joinToString(" · ") + "  ·  " + "%.1f GB".format(f.size / 1e9),
+                            Text(f.edition ?: Lang.s.version(i + 1), color = pal.text, style = MaterialTheme.typography.titleMedium)
+                            Text(f.info.badges.joinToString(" · ") + "  ·  " + String.format(Lang.locale, "%.1f GB", f.size / 1e9),
                                 color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
                         }
                         if (i == current) Icon(Icons.Default.Check, null, tint = pal.accent)
@@ -193,19 +193,19 @@ private fun TechInfo(file: MediaFile) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         i.video?.let { v ->
-            val dv = v.dv?.let { " · Dolby Vision P${it.profile}" + if (it.el) " (doppio strato)" else "" } ?: ""
+            val dv = v.dv?.let { " · Dolby Vision P${it.profile}" + if (it.el) Lang.s.dualLayer else "" } ?: ""
             val hdr = v.hdr.filter { it != "DV" }.joinToString(" ")
             InfoLine("Video", listOfNotNull(
                 codecName(v.codec), v.bitDepth?.let { "$it-bit" }, if (v.width != null) "${v.width}×${v.height}" else null,
-                v.fps?.let { "%.3f fps".format(it).replace(",000", "").replace(".000", "") }, hdr.ifEmpty { "SDR" },
+                v.fps?.let { String.format(Lang.locale, "%.3f fps", it).replace(",000", "").replace(".000", "") }, hdr.ifEmpty { "SDR" },
             ).joinToString(" · ") + dv)
         }
         val main = i.audio.filterNot { it.commentary }
         if (main.isNotEmpty()) InfoLine("Audio", main.joinToString("   ·   ") { "${it.label} ${langName(it.lang)}" })
-        val subs = i.subs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""}" } +
-            file.externalSubs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""} esterni" }
-        if (subs.isNotEmpty()) InfoLine("Sottotitoli", subs.distinct().joinToString(", "))
-        InfoLine("File", "${"%.1f".format(file.size / 1e9)} GB" + (i.bitrate?.let { "  ·  ${it / 1_000_000} Mb/s" } ?: "") +
+        val subs = i.subs.map { Lang.s.subtitleTrack(langName(it.lang), it.forced, external = false) } +
+            file.externalSubs.map { Lang.s.subtitleTrack(langName(it.lang), it.forced, external = true) }
+        if (subs.isNotEmpty()) InfoLine(Lang.s.subtitles, subs.distinct().joinToString(", "))
+        InfoLine("File", String.format(Lang.locale, "%.1f GB", file.size / 1e9) + (i.bitrate?.let { "  ·  ${it / 1_000_000} Mb/s" } ?: "") +
             "  ·  ${file.name}")
     }
 }

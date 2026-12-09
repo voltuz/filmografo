@@ -62,16 +62,17 @@ import it.filmografo.tv.R
 import it.filmografo.tv.data.Card
 import it.filmografo.tv.player.PlayerActivity
 
-private data class Dest(val route: String, val label: String)
+/** [label] is read at composition time, so the bar follows the app's language; null = gear icon. */
+private data class Dest(val route: String, val label: (Strings) -> String?)
 
 private val tabs = listOf(
-    Dest("home", "Home"),
-    Dest("movies", "Film"),
-    Dest("shows", "Serie TV"),
-    Dest("collections", "Collezioni"),
-    Dest("lists", "Liste"),
-    Dest("search", "Cerca"),
-    Dest("settings", ""), // gear icon
+    Dest("home") { it.tabHome },
+    Dest("movies") { it.tabMovies },
+    Dest("shows") { it.tabShows },
+    Dest("collections") { it.tabCollections },
+    Dest("lists") { it.tabLists },
+    Dest("search") { it.tabSearch },
+    Dest("settings") { null }, // gear icon
 )
 private val tabRoutes = tabs.map { it.route }.toSet()
 
@@ -245,11 +246,12 @@ private fun TopBar(current: String, go: (String) -> Unit) {
                         focusedSelectedContentColor = pal.onAccent,
                     ),
                 ) {
-                    if (d.label.isEmpty()) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Impostazioni",
+                    val label = d.label(Lang.s)
+                    if (label == null) {
+                        Icon(Icons.Outlined.Settings, contentDescription = Lang.s.settings,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp).size(20.dp))
                     } else {
-                        Text(d.label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }

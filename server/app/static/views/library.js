@@ -1,10 +1,11 @@
 // Libreria: every title with filters; detail page with files, tracks and fixes (match, metadata, progress).
 import { api, h, clear, card, pageHead, btn, actionBtn, modal, confirmDialog, toast, toastError, num, size, plural,
-  dateTime, clock, poster, icon } from "../ui.js";
+  dateTime, clock, poster, icon, t } from "../ui.js";
 
-const TYPES = [["titles", "Film e serie"], ["movie", "Film"], ["show", "Serie"], ["episode", "Episodi"]];
-const FILTERS = [["all", "Tutti"], ["unmatched", "Non riconosciuti"], ["missing", "File mancanti"]];
-const TYPE_LABEL = { movie: "Film", show: "Serie", episode: "Episodio" };
+// Labels are looked up when drawn, so a language change shows up on the next render.
+const TYPES = () => [["titles", t("type.titles")], ["movie", t("type.movies")], ["show", t("type.shows")], ["episode", t("type.episodes")]];
+const FILTERS = () => [["all", t("library.filterAll")], ["unmatched", t("status.unmatchedPl")], ["missing", t("status.missingFiles")]];
+const typeLabel = (type) => (["movie", "show", "episode"].includes(type) ? t(`type.${type}`) : undefined);
 const PAGE = 60;
 
 export function render(main, rest, params) {
@@ -23,7 +24,7 @@ export function render(main, rest, params) {
     return el;
   };
   let timer;
-  const search = h("input", { type: "search", placeholder: "Cerca per titolo o nome del file…", value: q,
+  const search = h("input", { type: "search", placeholder: t("library.search"), value: q,
     style: { maxWidth: "380px" }, oninput: () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value; load(true); }, 250); } });
 
   async function load(reset) {
@@ -34,22 +35,22 @@ export function render(main, rest, params) {
     try {
       const r = await api(url);
       if (my !== seq) return;
-      count.textContent = plural(r.total, "titolo", "titoli");
-      if (!r.items.length && !offset) table.append(h("tr", {}, h("td", { colspan: 5, class: "empty" }, "Nessun titolo.")));
+      count.textContent = plural(r.total, "count.title");
+      if (!r.items.length && !offset) table.append(h("tr", {}, h("td", { colspan: 5, class: "empty" }, t("library.none"))));
       for (const it of r.items) table.append(row(it));
       offset += r.items.length;
-      clear(more, offset < r.total ? btn(`Mostra altri (${num(r.total - offset)})`, () => load(false)) : null);
+      clear(more, offset < r.total ? btn(t("library.more", { n: num(r.total - offset) }), () => load(false)) : null);
     } catch (e) { toastError(e); }
   }
 
   main.append(
-    pageHead("Libreria", "Tutti i titoli trovati nelle cartelle. Apri un titolo per vederne i file o correggerne l'abbinamento."),
+    pageHead(t("nav.library"), t("library.subtitle")),
     card(null, null, null,
       h("div", { class: "row", style: { marginBottom: "16px" } },
-        search, seg(TYPES, () => type, (v) => { type = v; }), seg(FILTERS, () => filter, (v) => { filter = v; }),
+        search, seg(TYPES(), () => type, (v) => { type = v; }), seg(FILTERS(), () => filter, (v) => { filter = v; }),
         h("span", { class: "spacer" }), count),
       h("div", { class: "table-wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["", "Titolo", "Tipo", "File", "Stato"].map((t) => h("th", {}, t)))), table)),
+        h("thead", {}, h("tr", {}, ["", t("col.title"), t("col.type"), t("col.files"), t("col.status")].map((label) => h("th", {}, label)))), table)),
       more));
   load(true);
 }
@@ -62,12 +63,12 @@ function row(it) {
     h("td", { style: { width: "56px" } }, poster(it.poster, it.title)),
     h("td", {}, h("div", { style: { fontWeight: 800 } }, title),
       h("div", { class: "faint small" }, it.type === "episode" ? it.title : it.year || "")),
-    h("td", {}, TYPE_LABEL[it.type]),
-    h("td", {}, it.type === "show" ? plural(it.episodes, "episodio", "episodi") : num(it.files)),
+    h("td", {}, typeLabel(it.type)),
+    h("td", {}, it.type === "show" ? plural(it.episodes, "count.episode") : num(it.files)),
     h("td", {}, h("div", { class: "row", style: { gap: "6px" } },
-      it.tmdb_id || it.type === "episode" ? null : h("span", { class: "chip warn" }, "Non riconosciuto"),
-      it.has_missing ? h("span", { class: "chip bad" }, "File mancanti") : null,
-      it.tmdb_id || it.type === "episode" ? (!it.has_missing ? h("span", { class: "chip ok" }, "OK") : null) : null)));
+      it.tmdb_id || it.type === "episode" ? null : h("span", { class: "chip warn" }, t("status.unmatched")),
+      it.has_missing ? h("span", { class: "chip bad" }, t("status.missingFiles")) : null,
+      it.tmdb_id || it.type === "episode" ? (!it.has_missing ? h("span", { class: "chip ok" }, t("status.ok")) : null) : null)));
 }
 
 // ---------------------------------------------------------------- detail
@@ -76,7 +77,7 @@ function detail(main, id) {
   main.append(body);
   const reload = async () => {
     try { draw(body, await api(`/api/admin/items/${id}`), reload); } catch (e) {
-      clear(body, pageHead("Titolo non trovato", e.message, btn("Torna alla libreria", () => (location.hash = "#/libreria"))));
+      clear(body, pageHead(t("library.notFound"), e.message, btn(t("library.back"), () => (location.hash = "#/libreria"))));
     }
   };
   reload();
@@ -91,7 +92,7 @@ function draw(el, d, reload) {
 
   clear(el,
     h("div", { class: "row", style: { marginBottom: "18px" } },
-      btn("Libreria", () => history.length > 1 ? history.back() : (location.hash = "#/libreria"), { kind: "ghost", small: true, iconName: "back" }),
+      btn(t("nav.library"), () => history.length > 1 ? history.back() : (location.hash = "#/libreria"), { kind: "ghost", small: true, iconName: "back" }),
       isEp && d.parent_id ? btn(d.show_title, () => (location.hash = `#/libreria/${d.parent_id}`), { kind: "ghost", small: true }) : null),
     h("div", { class: "detail-head" },
       poster(d.poster, d.title, ""),
@@ -100,69 +101,68 @@ function draw(el, d, reload) {
         isEp ? h("div", { class: "muted", style: { marginTop: "4px" } }, d.title) : null,
         d.original_title && d.original_title !== d.title ? h("div", { class: "muted", style: { fontStyle: "italic" } }, d.original_title) : null,
         h("div", { class: "meta" },
-          h("span", { class: "chip" }, TYPE_LABEL[d.type]),
+          h("span", { class: "chip" }, typeLabel(d.type)),
           d.year ? h("span", { class: "chip" }, d.year) : null,
-          d.tmdb_id ? h("span", { class: "chip ok" }, `TMDB ${d.tmdb_id}`) : (!isEp ? h("span", { class: "chip warn" }, "Non riconosciuto") : null),
-          watched ? h("span", { class: "chip ok" }, "Visto") : null,
-          d.resume?.position_ms ? h("span", { class: "chip accent" }, `Fermo a ${clock(d.resume.position_ms)}`) : null,
-          missing ? h("span", { class: "chip bad" }, plural(missing, "file mancante", "file mancanti")) : null,
-          d.overrides.length ? h("span", { class: "chip accent", title: "Abbinamento fissato a mano" }, "Abbinamento manuale") : null),
+          d.tmdb_id ? h("span", { class: "chip ok" }, `TMDB ${d.tmdb_id}`) : (!isEp ? h("span", { class: "chip warn" }, t("status.unmatched")) : null),
+          watched ? h("span", { class: "chip ok" }, t("common.watched")) : null,
+          d.resume?.position_ms ? h("span", { class: "chip accent" }, t("library.stoppedAt", { pos: clock(d.resume.position_ms) })) : null,
+          missing ? h("span", { class: "chip bad" }, plural(missing, "count.fileMissing")) : null,
+          d.overrides.length ? h("span", { class: "chip accent", title: t("library.manualMatchTip") }, t("library.manualMatch")) : null),
         d.overview ? h("p", { class: "overview" }, d.overview) : null,
         h("dl", { class: "kv", style: { margin: "14px 0" } },
-          d.genres?.length ? [h("dt", {}, "Generi"), h("dd", {}, d.genres.join(", "))] : null,
-          d.directors?.length ? [h("dt", {}, d.type === "movie" ? "Regia" : "Creata da"), h("dd", {}, d.directors.join(", "))] : null,
-          d.collection ? [h("dt", {}, "Saga"), h("dd", {}, d.collection)] : null,
-          d.lists.length ? [h("dt", {}, "Liste"), h("dd", {}, d.lists.map((l) => l.name).join(", "))] : null,
-          [h("dt", {}, "Aggiunto"), h("dd", {}, dateTime(d.added_at))],
-          tmdbUrl ? [h("dt", {}, "TMDB"), h("dd", {}, h("a", { href: tmdbUrl, target: "_blank", rel: "noopener" }, "Apri su themoviedb.org"))] : null),
+          d.genres?.length ? [h("dt", {}, t("library.genres")), h("dd", {}, d.genres.join(", "))] : null,
+          d.directors?.length ? [h("dt", {}, d.type === "movie" ? t("library.directedBy") : t("library.createdBy")), h("dd", {}, d.directors.join(", "))] : null,
+          d.collection ? [h("dt", {}, t("library.collection")), h("dd", {}, d.collection)] : null,
+          d.lists.length ? [h("dt", {}, t("nav.lists")), h("dd", {}, d.lists.map((l) => l.name).join(", "))] : null,
+          [h("dt", {}, t("library.added")), h("dd", {}, dateTime(d.added_at))],
+          tmdbUrl ? [h("dt", {}, "TMDB"), h("dd", {}, h("a", { href: tmdbUrl, target: "_blank", rel: "noopener" }, t("library.openTmdb")))] : null),
         h("div", { class: "row" },
-          btn(isEp ? "Correggi abbinamento della serie" : "Correggi abbinamento", () => fixMatch(d), { kind: "primary", iconName: "link" }),
-          actionBtn("Aggiorna metadati", async () => {
+          btn(isEp ? t("library.fixShowMatch") : t("library.fixMatch"), () => fixMatch(d), { kind: "primary", iconName: "link" }),
+          actionBtn(t("library.refresh"), async () => {
             const r = await api(`/api/admin/items/${d.id}/refresh`, { method: "POST" });
-            toast(`Metadati aggiornati (${plural(r.refreshed, "file", "file")})`);
+            toast(t("library.refreshed", { files: plural(r.refreshed, "count.file") }));
             reload();
           }, { iconName: "scan" }),
-          actionBtn(watched ? "Segna come non visto" : "Segna come visto", async () => {
+          actionBtn(watched ? t("library.markUnwatched") : t("library.markWatched"), async () => {
             await api(`/api/watched/${d.id}`, { method: "POST", body: { watched: !watched } });
             reload();
           }),
-          d.resume ? actionBtn("Azzera progresso", async () => {
-            if (!await confirmDialog("Azzerare il progresso?", "Il titolo ripartirà dall'inizio e non sarà più segnato come visto.")) return;
+          d.resume ? actionBtn(t("library.resetProgress"), async () => {
+            if (!await confirmDialog(t("library.resetTitle"), t("library.resetText"))) return;
             await api(`/api/admin/items/${d.id}/progress/reset`, { method: "POST" });
-            toast("Progresso azzerato");
+            toast(t("library.progressReset"));
             reload();
           }, { kind: "ghost" }) : null,
-          missing ? actionBtn("Rimuovi file mancanti", async () => {
-            if (!await confirmDialog("Rimuovere i file mancanti?",
-              "I file che non esistono più vengono dimenticati. Se il titolo resta senza file, sparisce con il suo progresso.",
-              { ok: "Rimuovi", danger: true })) return;
+          missing ? actionBtn(t("library.removeMissing"), async () => {
+            if (!await confirmDialog(t("library.removeMissingTitle"), t("library.removeMissingText"),
+              { ok: t("common.remove"), danger: true })) return;
             const r = await api(`/api/admin/files/cleanup?item_id=${d.id}`, { method: "POST" });
-            toast(`${plural(r.files, "file rimosso", "file rimossi")}`);
+            toast(plural(r.files, "count.fileRemoved"));
             if (r.items) location.hash = "#/libreria"; else reload();
           }, { kind: "danger" }) : null))),
 
-    d.episodes.length ? card("Episodi", plural(d.episodes.length, "episodio", "episodi"), null, episodesTable(d.episodes)) : null,
-    d.files_all.length ? card("File", null, null, h("div", { class: "list" }, d.files_all.map(fileBox))) : null);
+    d.episodes.length ? card(t("type.episodes"), plural(d.episodes.length, "count.episode"), null, episodesTable(d.episodes)) : null,
+    d.files_all.length ? card(t("library.files"), null, null, h("div", { class: "list" }, d.files_all.map(fileBox))) : null);
 }
 
 function episodesTable(eps) {
   return h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Ep.", "Titolo", "File", ""].map((t) => h("th", {}, t)))),
+    h("thead", {}, h("tr", {}, [t("col.episode"), t("col.title"), t("col.files"), ""].map((label) => h("th", {}, label)))),
     h("tbody", {}, eps.map((e) => h("tr", { class: "click", onclick: () => (location.hash = `#/libreria/${e.id}`) },
       h("td", { style: { whiteSpace: "nowrap" } }, `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}`),
       h("td", {}, e.title),
-      h("td", {}, num(e.files), e.missing_files ? h("span", { class: "chip bad", style: { marginLeft: "6px" } }, `${e.missing_files} mancanti`) : null),
-      h("td", {}, e.watched ? h("span", { class: "chip ok" }, "Visto") : null))))));
+      h("td", {}, num(e.files), e.missing_files ? h("span", { class: "chip bad", style: { marginLeft: "6px" } }, t("library.missingN", { n: e.missing_files })) : null),
+      h("td", {}, e.watched ? h("span", { class: "chip ok" }, t("common.watched")) : null))))));
 }
 
 function fileBox(f) {
   const i = f.info || {}, v = i.video || {};
-  const audio = (i.audio || []).map((a) => `${a.label || a.codec}${a.lang ? ` (${a.lang})` : ""}${a.commentary ? " · commento" : ""}`);
-  const subs = (i.subs || []).map((s) => `${s.lang || "?"}${s.forced ? " forzati" : ""}${s.codec ? ` · ${s.codec}` : ""}`);
+  const audio = (i.audio || []).map((a) => `${a.label || a.codec}${a.lang ? ` (${a.lang})` : ""}${a.commentary ? ` · ${t("library.commentary")}` : ""}`);
+  const subs = (i.subs || []).map((s) => `${s.lang || "?"}${s.forced ? ` ${t("library.forced")}` : ""}${s.codec ? ` · ${s.codec}` : ""}`);
   return h("div", { class: ["file", f.missing && "missing"] },
     h("div", { class: "row" },
       h("strong", {}, f.label || f.path.split(/[\\/]/).pop()),
-      f.missing ? h("span", { class: "chip bad" }, "Mancante") : null,
+      f.missing ? h("span", { class: "chip bad" }, t("library.missing")) : null,
       h("span", { class: "spacer" }), h("span", { class: "muted small" }, size(f.size))),
     h("div", { class: "path" }, f.path),
     h("dl", { class: "kv" },
@@ -170,20 +170,20 @@ function fileBox(f) {
         v.bit_depth && `${v.bit_depth}-bit`, (v.hdr || []).join(" ") || "SDR", v.fps && `${Number(v.fps).toFixed(3)} fps`,
         v.dv && `Dolby Vision P${v.dv.profile}`].filter(Boolean).join(" · "))] : null,
       audio.length ? [h("dt", {}, "Audio"), h("dd", {}, audio.join(" · "))] : null,
-      subs.length ? [h("dt", {}, "Sottotitoli"), h("dd", {}, subs.join(" · "))] : null,
-      f.subs.length ? [h("dt", {}, "Esterni"), h("dd", {}, f.subs.map((s) =>
-        `${s.lang || "?"}${s.forced ? " forzati" : ""} (${s.codec})`).join(" · "))] : null,
-      i.duration_ms ? [h("dt", {}, "Durata"), h("dd", {}, clock(i.duration_ms))] : null,
+      subs.length ? [h("dt", {}, t("library.subtitles")), h("dd", {}, subs.join(" · "))] : null,
+      f.subs.length ? [h("dt", {}, t("library.external")), h("dd", {}, f.subs.map((s) =>
+        `${s.lang || "?"}${s.forced ? ` ${t("library.forced")}` : ""} (${s.codec})`).join(" · "))] : null,
+      i.duration_ms ? [h("dt", {}, t("library.duration")), h("dd", {}, clock(i.duration_ms))] : null,
       i.bitrate ? [h("dt", {}, "Bitrate"), h("dd", {}, `${Math.round(i.bitrate / 1e6)} Mb/s`)] : null,
-      [h("dt", {}, "Aggiunto"), h("dd", {}, dateTime(f.added_at))]));
+      [h("dt", {}, t("library.added")), h("dd", {}, dateTime(f.added_at))]));
 }
 
 /** Search TMDB and pin the title (or the episode's series) to the chosen result. */
 function fixMatch(d) {
   const kind = d.type === "movie" ? "movie" : "show";
   const startTitle = d.type === "episode" ? d.show_title : (d.original_title || d.title);
-  const q = h("input", { type: "search", value: startTitle || "", placeholder: kind === "movie" ? "Titolo del film" : "Titolo della serie" });
-  const year = h("input", { type: "number", value: d.type === "movie" && d.year ? d.year : "", placeholder: "Anno", style: { width: "110px" } });
+  const q = h("input", { type: "search", value: startTitle || "", placeholder: kind === "movie" ? t("library.moviePlaceholder") : t("library.showPlaceholder") });
+  const year = h("input", { type: "number", value: d.type === "movie" && d.year ? d.year : "", placeholder: t("library.year"), style: { width: "110px" } });
   const results = h("div", { class: "results" });
   let dialog;
   const search = async () => {
@@ -193,29 +193,28 @@ function fixMatch(d) {
       clear(results, rows.length ? rows.map((r) => h("div", { class: "result", title: r.overview || "", onclick: () => choose(r) },
         r.poster ? h("img", { src: r.poster, alt: "", loading: "lazy" }) : h("div", { class: "ph" }, r.title),
         h("div", { class: "t" }, r.title), h("div", { class: "y" }, [r.year, r.original_title !== r.title ? r.original_title : null].filter(Boolean).join(" · ")),
-        r.id === d.tmdb_id ? h("span", { class: "chip ok" }, "attuale") : null))
-        : h("p", { class: "empty" }, "Nessun risultato. Prova il titolo originale o togli l'anno."));
+        r.id === d.tmdb_id ? h("span", { class: "chip ok" }, t("library.current")) : null))
+        : h("p", { class: "empty" }, t("library.noResults")));
     } catch (e) { clear(results, h("p", { class: "empty" }, e.message)); }
   };
   const choose = async (r) => {
-    if (!await confirmDialog(`Abbinare a “${r.title}”${r.year ? ` (${r.year})` : ""}?`,
-      d.type === "movie" ? "Tutti i file di questo film verranno abbinati al risultato scelto. La scelta resta anche dopo le prossime scansioni."
-        : "Tutti gli episodi di questa serie verranno abbinati al risultato scelto. La scelta resta anche dopo le prossime scansioni.")) return;
+    if (!await confirmDialog(t("library.matchTitle", { title: r.title, year: r.year ? ` (${r.year})` : "" }),
+      d.type === "movie" ? t("library.matchMovieText") : t("library.matchShowText"))) return;
     try {
       const res = await api(`/api/admin/items/${d.id}/match`, { method: "POST", body: { tmdb_id: r.id } });
-      toast("Abbinamento corretto");
+      toast(t("library.matched"));
       dialog.close();
       location.hash = `#/libreria/${res.item_id}`;
       if (String(res.item_id) === String(d.id) || res.item_id === d.parent_id) window.dispatchEvent(new HashChangeEvent("hashchange"));
     } catch (e) { toastError(e); }
   };
   dialog = modal({
-    title: kind === "movie" ? "Correggi abbinamento" : "Correggi abbinamento della serie",
+    title: kind === "movie" ? t("library.fixMatch") : t("library.fixShowMatch"),
     body: h("div", { class: "stack" },
       h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); search(); } },
-        h("div", { style: { flex: 1 } }, q), year, h("button", { class: "btn primary", type: "submit" }, "Cerca")),
+        h("div", { style: { flex: 1 } }, q), year, h("button", { class: "btn primary", type: "submit" }, t("library.searchBtn"))),
       results),
-    actions: [["Chiudi", () => {}, { kind: "ghost" }]],
+    actions: [[t("common.close"), () => {}, { kind: "ghost" }]],
   });
   if (q.value) search();
 }

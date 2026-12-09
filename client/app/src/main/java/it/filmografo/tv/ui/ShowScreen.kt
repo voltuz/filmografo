@@ -57,18 +57,18 @@ fun ShowScreen(nav: Nav, id: Long) {
                         overflow = TextOverflow.Ellipsis)
                     MetaLine(listOf(
                         show.year?.toString(), show.genres.take(3).joinToString(", ").ifEmpty { null },
-                        show.episodeCount?.let { "${show.watchedCount ?: 0} di $it episodi visti" },
+                        show.episodeCount?.let { Lang.s.ofEpisodesWatched(show.watchedCount ?: 0, it) },
                     ), Modifier.padding(top = 6.dp))
                     val text = focused?.let { f -> f.overview?.let { "${f.episodeCode} · ${f.title} — $it" } } ?: show.overview
                     Text(text ?: "", color = pal.text.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp).widthIn(max = 820.dp).height(78.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)) {
                         show.nextUp?.let { nu ->
-                            PillButton("${if (nu.positionMs > 0) "Riprendi" else "Riproduci"} ${nu.episodeCode}",
+                            PillButton("${if (nu.positionMs > 0) Lang.s.resume else Lang.s.play} ${nu.episodeCode}",
                                 { nav.play(nu.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
                         }
                         val allSeen = current != null && current.episodeCount > 0 && current.watchedCount == current.episodeCount
-                        PillButton(if (allSeen) "Stagione vista" else "Segna stagione come vista", {
+                        PillButton(if (allSeen) Lang.s.seasonWatched else Lang.s.markSeasonWatched, {
                             scope.launch { runCatching { Graph.api.setWatched(id, !allSeen, season) }; reload++ }
                         }, icon = if (allSeen) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = allSeen)
                     }

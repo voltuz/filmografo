@@ -1,12 +1,15 @@
 // Small helpers shared by every view: API calls, a DOM builder, modals, toasts, formatting.
+import { t, lang, locale, plural } from "./i18n.js";
+
+export { t, plural };
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-/** fetch() for our JSON API. Throws ApiError with the server's Italian message. */
+/** fetch() for our JSON API. Throws ApiError with the server's message, in the panel's language (Accept-Language). */
 export async function api(path, { method = "GET", body, raw = false } = {}) {
-  const opts = { method, headers: {}, credentials: "same-origin" };
+  const opts = { method, headers: { "Accept-Language": lang() }, credentials: "same-origin" };
   if (body instanceof Blob) {
     opts.headers["Content-Type"] = "application/octet-stream";
     opts.body = body;
@@ -18,13 +21,13 @@ export async function api(path, { method = "GET", body, raw = false } = {}) {
   try {
     res = await fetch(path, opts);
   } catch (e) {
-    throw new ApiError(0, "Server non raggiungibile");
+    throw new ApiError(0, t("api.unreachable"));
   }
   if (res.status === 401 && !path.startsWith("/api/admin/session") && !path.startsWith("/api/admin/login")) {
     window.dispatchEvent(new CustomEvent("fg:logout"));
   }
   if (!res.ok) {
-    let msg = `Errore ${res.status}`;
+    let msg = t("api.error", { status: res.status });
     try { const j = await res.json(); if (j.detail) msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
     throw new ApiError(res.status, msg);
   }
@@ -128,20 +131,20 @@ export function modal({ title, body, actions = [], narrow = false, onClose }) {
   return { close, box };
 }
 
-export function confirmDialog(title, text, { ok = "Conferma", danger = false } = {}) {
+export function confirmDialog(title, text, { ok = t("common.confirm"), danger = false } = {}) {
   return new Promise((resolve) => {
     let done = false;
     modal({
       title, narrow: true, body: h("p", { class: "muted", style: { margin: 0 } }, text),
-      actions: [["Annulla", () => {}, { kind: "ghost" }], [ok, () => { done = true; resolve(true); }, { kind: danger ? "danger" : "primary" }]],
+      actions: [[t("common.cancel"), () => {}, { kind: "ghost" }], [ok, () => { done = true; resolve(true); }, { kind: danger ? "danger" : "primary" }]],
       onClose: () => { if (!done) resolve(false); },
     });
   });
 }
 
-// ---------------------------------------------------------------- formatting (Italian)
-const nf = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
-export const num = (n) => new Intl.NumberFormat("it-IT").format(n ?? 0);
+// ---------------------------------------------------------------- formatting (panel language)
+const nf = { format: (n) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(n) };
+export const num = (n) => new Intl.NumberFormat(locale()).format(n ?? 0);
 
 export function size(bytes) {
   if (!bytes) return "0 B";
@@ -152,24 +155,24 @@ export function size(bytes) {
 
 export function dateTime(ts) {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(ts * 1000).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 export function ago(ts) {
-  if (!ts) return "mai";
+  if (!ts) return t("time.never");
   const s = Math.round(Date.now() / 1000 - ts);
   if (s < 0) return inTime(-s);
-  if (s < 45) return "adesso";
-  if (s < 3600) return `${Math.round(s / 60)} min fa`;
-  if (s < 86400) return `${Math.round(s / 3600)} h fa`;
-  if (s < 86400 * 7) { const d = Math.round(s / 86400); return d === 1 ? "ieri" : `${d} giorni fa`; }
+  if (s < 45) return t("time.now");
+  if (s < 3600) return t("time.minAgo", { n: Math.round(s / 60) });
+  if (s < 86400) return t("time.hAgo", { n: Math.round(s / 3600) });
+  if (s < 86400 * 7) { const d = Math.round(s / 86400); return d === 1 ? t("time.yesterday") : t("time.daysAgo", { n: d }); }
   return dateTime(ts);
 }
 
 function inTime(s) {
-  if (s < 60) return "tra pochi secondi";
-  if (s < 3600) return `tra ${Math.round(s / 60)} min`;
-  return `tra ${nf.format(s / 3600)} h`;
+  if (s < 60) return t("time.inSeconds");
+  if (s < 3600) return t("time.inMin", { n: Math.round(s / 60) });
+  return t("time.inH", { n: nf.format(s / 3600) });
 }
 export const until = (ts) => (ts ? inTime(Math.max(0, Math.round(ts - Date.now() / 1000))) : "—");
 
@@ -180,12 +183,11 @@ export function clock(ms) {
 
 export function duration(seconds) {
   const s = Math.round(seconds || 0);
-  if (s < 60) return `${s} s`;
+  if (s < 60) return t("time.sec", { s });
   const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min ${s % 60 ? `${s % 60} s` : ""}`.trim() : `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (m >= 60) return t("time.hourMin", { h: Math.floor(m / 60), m: m % 60 });
+  return s % 60 ? t("time.minSec", { m, s: s % 60 }) : t("time.min", { m });
 }
-
-export const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 
 export function pageHead(title, subtitle, ...actions) {
   return h("div", { class: "page-head" },
@@ -201,8 +203,8 @@ export function card(title, subtitle, actions, ...body) {
     body);
 }
 
-const PHASES = { discovery: "Cerco i file", probing: "Analizzo i file", cleanup: "Riordino", idle: "In attesa" };
-export const phaseLabel = (p) => PHASES[p] || p;
+const PHASES = ["discovery", "probing", "cleanup", "idle"];
+export const phaseLabel = (p) => (PHASES.includes(p) ? t(`phase.${p}`) : p);
 
 export function poster(src, title, cls = "thumb") {
   return src ? h("img", { src, alt: "", class: cls, loading: "lazy" }) : h("div", { class: [cls, "ph"] }, "");

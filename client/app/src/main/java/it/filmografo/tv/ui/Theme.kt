@@ -26,7 +26,6 @@ import it.filmografo.tv.R
 @Immutable
 data class Palette(
     val id: String,
-    val name: String,
     val bg: Color,
     val surface: Color,
     val surfaceHigh: Color,
@@ -36,19 +35,21 @@ data class Palette(
     val onAccent: Color,
     val watched: Color,
 ) {
+    /** Shown in Settings, in the app's language. */
+    val name: String get() = if (id == "antracite") Lang.s.themeAntracite else Lang.s.themeEspresso
     val accentSoft get() = accent.copy(alpha = 0.16f)
     val hairline get() = text.copy(alpha = 0.10f)
 }
 
 val Espresso = Palette(
-    id = "espresso", name = "Espresso",
+    id = "espresso",
     bg = Color(0xFF17120F), surface = Color(0xFF221B16), surfaceHigh = Color(0xFF2E251F),
     text = Color(0xFFF3E9DC), muted = Color(0xFFB3A596),
     accent = Color(0xFFD98A5F), onAccent = Color(0xFF1B120D), watched = Color(0xFF9DB48A),
 )
 
 val Antracite = Palette(
-    id = "antracite", name = "Antracite & ambra",
+    id = "antracite",
     bg = Color(0xFF141312), surface = Color(0xFF1E1C1A), surfaceHigh = Color(0xFF2A2724),
     text = Color(0xFFF1ECE4), muted = Color(0xFFA8A196),
     accent = Color(0xFFE8A84A), onAccent = Color(0xFF17120A), watched = Color(0xFF9DB48A),

@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from . import db
+from .i18n import t
 from .config import settings
 
 KINDS = ("movies", "shows")
@@ -77,6 +78,11 @@ def language() -> str:
     return get("language") or "it-IT"
 
 
+def panel_language() -> str:
+    """Language of the control panel's interface ("it" or "en"); the TV app has its own setting."""
+    return get("panel_language") or "it"
+
+
 def scan_minutes() -> int:
     return int(get("scan_minutes") or 0)
 
@@ -118,11 +124,11 @@ def roots(kind: str | None = None, enabled_only: bool = True) -> list[Path]:
 
 def add_library(path: str, kind: str) -> dict:
     if kind not in KINDS:
-        raise ValueError("tipo non valido")
+        raise ValueError(t("tipo non valido"))
     libs = libraries()
     for lib in libs:
         if _overlaps(lib["path"], path):
-            raise ValueError(f"si sovrappone a una cartella già presente: {lib['path']}")
+            raise ValueError(t("si sovrappone a una cartella già presente: {path}", path=lib["path"]))
     lib = _new_library(path, kind)
     put("libraries", libs + [lib])
     return lib
@@ -134,7 +140,7 @@ def update_library(lib_id: str, **changes) -> dict:
     if lib is None:
         raise KeyError(lib_id)
     if changes.get("kind") is not None and changes["kind"] not in KINDS:
-        raise ValueError("tipo non valido")
+        raise ValueError(t("tipo non valido"))
     lib.update({k: v for k, v in changes.items() if k in ("kind", "enabled") and v is not None})
     put("libraries", libs)
     return lib

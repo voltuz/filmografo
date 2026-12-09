@@ -8,13 +8,15 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import it.filmografo.tv.ui.Lang
 
 /**
- * Default audio/subtitle choice (user's preference: original language, Italian subtitles):
+ * Default audio/subtitle choice (original language, subtitles in the app's language, [Lang.code]):
  *  - Audio: the film's original language (from TMDB; else the disc's default/first track), in the
  *    best quality available (Atmos/lossless/most channels). Commentary never wins.
- *  - Subtitles: with Italian audio only Italian *forced* subs; otherwise Italian subs, else English
- *    subs when the audio is neither Italian nor English, else none.
+ *  - Subtitles: with audio already in the app's language, only *forced* subs in that language; otherwise
+ *    full subs in that language. With Italian as the app's language and no Italian subs, English subs
+ *    when the audio is not English; with English there is no further fallback. Else none.
  *  - A choice the user made earlier for this title (saved on the server) always wins.
  */
 @UnstableApi
@@ -83,11 +85,12 @@ object TrackRules {
             all.firstOrNull { textKey(it.format) == saved }?.let { return it }
         }
         val audioLang = audio?.let { lang(it) }
+        val preferred = Lang.code  // "it" or "en", the same 2-letter form lang() returns
         fun best(language: String) = all.filter { lang(it.format) == language && !isForced(it.format) }
             .sortedBy { if (isSdh(it.format)) 1 else 0 }.firstOrNull()
         return when {
-            audioLang == "it" -> all.firstOrNull { lang(it.format) == "it" && isForced(it.format) }
-            else -> best("it") ?: if (audioLang != "en") best("en") else null
+            audioLang == preferred -> all.firstOrNull { lang(it.format) == preferred && isForced(it.format) }
+            else -> best(preferred) ?: if (preferred == "it" && audioLang != "en") best("en") else null
         }
     }
 

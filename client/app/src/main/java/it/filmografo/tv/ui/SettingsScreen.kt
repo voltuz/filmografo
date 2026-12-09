@@ -61,14 +61,14 @@ fun SetupScreen(onDone: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text("Filmografo", style = MaterialTheme.typography.displaySmall, color = pal.text)
             }
-            Text("Collega l'app al server sul NAS.", color = pal.muted, style = MaterialTheme.typography.bodyLarge)
+            Text(Lang.s.setupIntro, color = pal.muted, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(6.dp))
-            Text("Indirizzo del server", color = pal.text, style = MaterialTheme.typography.labelLarge)
+            Text(Lang.s.serverAddress, color = pal.text, style = MaterialTheme.typography.labelLarge)
             TvTextField(url, { url = it }, Prefs.SERVER_HINT, Modifier.fillMaxWidth().focusRequester(first))
-            Text("Token (FILMOGRAFO_TOKEN nel file .env sul NAS)", color = pal.text, style = MaterialTheme.typography.labelLarge)
+            Text(Lang.s.tokenLabel, color = pal.text, style = MaterialTheme.typography.labelLarge)
             TvTextField(token, { token = it }, "token", Modifier.fillMaxWidth(), password = true)
             Spacer(Modifier.height(6.dp))
-            PillButton(if (busy) "Connessione…" else "Connetti", {
+            PillButton(if (busy) Lang.s.connecting else Lang.s.connect, {
                 if (busy) return@PillButton
                 busy = true; error = null
                 val oldUrl = Graph.prefs.serverUrl; val oldToken = Graph.prefs.token
@@ -77,7 +77,7 @@ fun SetupScreen(onDone: () -> Unit) {
                     try {
                         Graph.api.ping(); onDone()
                     } catch (e: Exception) {
-                        error = "Connessione non riuscita: ${e.message}"
+                        error = Lang.s.connectionFailed(e.message)
                         Graph.prefs.serverUrl = oldUrl
                         if (oldToken.isEmpty()) Graph.prefs.clearToken() else Graph.prefs.token = oldToken
                     } finally { busy = false }
@@ -109,21 +109,29 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
     Column(Modifier.fillMaxSize().verticalScroll(scroll)
         .padding(start = 56.dp, end = 56.dp, top = LocalTopInset.current + 8.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        Text("Impostazioni", style = MaterialTheme.typography.headlineLarge, color = pal.text)
+        val s = Lang.s
+        Text(s.settings, style = MaterialTheme.typography.headlineLarge, color = pal.text)
 
-        Group("Aspetto") {
+        // Each language is named in itself, so it can be found whatever the current one is.
+        Group(s.language) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Italiano", { Lang.set("it") }, Modifier.focusRequester(first), selected = Lang.code == "it")
+                PillButton("English", { Lang.set("en") }, selected = Lang.code == "en")
+            }
+        }
+
+        Group(s.appearance) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Palettes.forEach { t ->
                     val selected = ThemeState.id == t.id
-                    Tile({ ThemeState.set(t.id) }, Modifier.width(300.dp).height(110.dp)
-                        .let { if (t == Palettes.first()) it.focusRequester(first) else it },
+                    Tile({ ThemeState.set(t.id) }, Modifier.width(300.dp).height(110.dp),
                         focusedScale = 1.04f, container = t.bg) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Swatches(t)
                             Spacer(Modifier.width(16.dp))
                             Column {
                                 Text(t.name, color = t.text, fontFamily = Serif, fontSize = 20.sp)
-                                Text(if (selected) "In uso" else "Tocca per usarlo", color = if (selected) t.accent else t.muted,
+                                Text(if (selected) s.inUse else s.selectToUse, color = if (selected) t.accent else t.muted,
                                     fontFamily = Sans, fontSize = 13.sp)
                             }
                         }
@@ -132,38 +140,37 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             }
         }
 
-        Group("Riproduzione") {
-            Toggle("Dolby Vision profilo 7",
-                if (dv7) "Dischi UHD in Dolby Vision (strato base + RPU)" else "Dischi UHD come HDR10 (strato base)", dv7) {
+        Group(s.playback) {
+            Toggle(s.dv7Title, if (dv7) s.dv7On else s.dv7Off, dv7) {
                 dv7 = it; p.dvProfile7 = it
             }
-            Toggle("Adatta la frequenza del TV", "23,976 Hz per i film, 25/50 Hz per i contenuti europei", matchFps) {
+            Toggle(s.matchRateTitle, s.matchRateSubtitle, matchFps) {
                 matchFps = it; p.matchFrameRate = it
             }
-            Toggle("Statistiche durante la riproduzione", "Decoder, gamma dinamica, passthrough audio, buffer", stats) {
+            Toggle(s.statsTitle, s.statsSubtitle, stats) {
                 stats = it; p.showStats = it
             }
-            Text("Dimensione sottotitoli", color = pal.text, style = MaterialTheme.typography.titleMedium,
+            Text(s.subtitleSize, color = pal.text, style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(0.8f to "Piccoli", 1f to "Normali", 1.25f to "Grandi", 1.5f to "Enormi").forEach { (v, l) ->
+                listOf(0.8f to s.subSmall, 1f to s.subNormal, 1.25f to s.subLarge, 1.5f to s.subHuge).forEach { (v, l) ->
                     PillButton(l, { subScale = v; p.subtitleScale = v }, selected = subScale == v)
                 }
             }
-            SkipChoice("Salto indietro", "Tasto ← del telecomando e pulsante indietro del player", skipBack) {
+            SkipChoice(s.skipBack, s.skipBackHint, skipBack) {
                 skipBack = it; p.skipBackS = it
             }
-            SkipChoice("Salto avanti", "Tasto → del telecomando e pulsante avanti del player", skipFwd) {
+            SkipChoice(s.skipForward, s.skipForwardHint, skipFwd) {
                 skipFwd = it; p.skipForwardS = it
             }
         }
 
-        Group("Rete") {
+        Group(s.network) {
             Tile(onSpeedTest, Modifier.fillMaxWidth(), focusedScale = 1.01f, container = pal.surfaceHigh) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Test della connessione", color = pal.text, style = MaterialTheme.typography.titleMedium)
-                        Text("Velocità, latenza e pacchetti persi verso il NAS, con i consigli per i file 4K",
+                        Text(s.connectionTest, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                        Text(s.connectionTestHint,
                             color = pal.muted, style = MaterialTheme.typography.bodyMedium)
                     }
                     androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Outlined.NetworkCheck, null,
@@ -176,7 +183,7 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             Text(p.serverUrl, color = pal.text, style = MaterialTheme.typography.bodyLarge)
             // Signing out needs a second press: easy to hit by accident with a remote.
             var confirm by remember { mutableStateOf(false) }
-            PillButton(if (confirm) "Premi di nuovo per scollegarti" else "Cambia server", {
+            PillButton(if (confirm) s.pressAgainToSignOut else s.changeServer, {
                 if (confirm) { p.clearToken(); onReset() } else confirm = true
             }, selected = confirm)
         }
@@ -184,8 +191,7 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Filmografo ${BuildConfigCompat.VERSION}", color = pal.muted, style = MaterialTheme.typography.bodySmall)
             // Required by TMDB's API terms of use.
-            Text("Titoli, trame e immagini da TMDB (themoviedb.org). Questo prodotto usa l'API di TMDB ma non è " +
-                "approvato né certificato da TMDB.", color = pal.muted, style = MaterialTheme.typography.bodySmall)
+            Text(s.tmdbNotice, color = pal.muted, style = MaterialTheme.typography.bodySmall)
         }
     }
     RequestFocusOnce(first)

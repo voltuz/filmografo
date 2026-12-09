@@ -12,8 +12,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import admin, db, library, logbuffer, scanner, speedtest, store
+from . import admin, db, i18n, library, logbuffer, scanner, speedtest, store
 from .auth import api
+from .i18n import t
 from .config import settings
 from .streaming import range_response
 from .tmdb import cached_image
@@ -50,6 +51,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Filmografo", version=VERSION, lifespan=lifespan)
+app.add_middleware(i18n.Middleware)  # language of server-made text, from each request's Accept-Language
 app.include_router(speedtest.router)
 
 
@@ -82,7 +84,7 @@ def item(item_id: int):
     with db.connect() as con:
         d = library.detail(con, item_id)
     if d is None:
-        raise HTTPException(404, "non trovato")
+        raise HTTPException(404, t("non trovato"))
     return d
 
 
@@ -123,7 +125,7 @@ def stream(file_id: int, request: Request):
     with db.connect() as con:
         r = con.execute("SELECT path FROM file WHERE id=? AND missing=0", (file_id,)).fetchone()
     if not r or not Path(r["path"]).is_file():
-        raise HTTPException(404, "file non trovato")
+        raise HTTPException(404, t("file non trovato"))
     path = Path(r["path"])
     return range_response(request, path, MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"))
 
@@ -133,7 +135,7 @@ def subtitle(sub_id: int):
     with db.connect() as con:
         r = con.execute("SELECT path, codec FROM sub_file WHERE id=?", (sub_id,)).fetchone()
     if not r or not Path(r["path"]).is_file():
-        raise HTTPException(404, "sottotitolo non trovato")
+        raise HTTPException(404, t("sottotitolo non trovato"))
     path = Path(r["path"])
     if r["codec"] == "sup":
         return FileResponse(path, media_type=SUB_TYPES["sup"])
@@ -156,7 +158,7 @@ def subtitle(sub_id: int):
 def image(kind: str, path: str):
     f = cached_image(kind, "/" + path)
     if f is None:
-        raise HTTPException(404, "immagine non disponibile")
+        raise HTTPException(404, t("immagine non disponibile"))
     return FileResponse(f, media_type=mimetypes.guess_type(f.name)[0] or "image/jpeg",
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
@@ -174,7 +176,7 @@ class ProgressIn(BaseModel):
 def progress(item_id: int, body: ProgressIn):
     with db.connect() as con:
         if not con.execute("SELECT 1 FROM item WHERE id=? AND type IN ('movie','episode')", (item_id,)).fetchone():
-            raise HTTPException(404, "non trovato")
+            raise HTTPException(404, t("non trovato"))
         return library.save_progress(con, item_id, max(0, body.position_ms), max(0, body.duration_ms),
                                      body.file_id, body.audio, body.sub)
 
@@ -202,7 +204,7 @@ class ListIn(BaseModel):
 @app.get("/api/lists", dependencies=[api])
 def lists():
     with db.connect() as con:
-        return [dict(r) for r in con.execute(
+        return [{**dict(r), "name": library.list_name(r["id"], r["name"])} for r in con.execute(
             "SELECT l.id, l.name, COUNT(li.item_id) AS count FROM list l LEFT JOIN list_item li ON li.list_id=l.id "
             "GROUP BY l.id ORDER BY l.id = 1 DESC, l.name")]
 
@@ -212,7 +214,7 @@ def create_list(body: ListIn):
     import time
     name = body.name.strip()
     if not name:
-        raise HTTPException(400, "nome vuoto")
+        raise HTTPException(400, t("nome vuoto"))
     with db.connect() as con:
         cur = con.execute("INSERT OR IGNORE INTO list(name, created_at) VALUES (?, ?)", (name, time.time()))
         lid = cur.lastrowid or con.execute("SELECT id FROM list WHERE name=?", (name,)).fetchone()["id"]
@@ -223,19 +225,19 @@ def create_list(body: ListIn):
 def rename_list(list_id: int, body: ListIn):
     name = body.name.strip()
     if not name:
-        raise HTTPException(400, "nome vuoto")
+        raise HTTPException(400, t("nome vuoto"))
     with db.connect() as con:
         if con.execute("SELECT 1 FROM list WHERE name=? AND id<>?", (name, list_id)).fetchone():
-            raise HTTPException(409, "esiste già una lista con questo nome")
+            raise HTTPException(409, t("esiste già una lista con questo nome"))
         if con.execute("UPDATE list SET name=? WHERE id=?", (name, list_id)).rowcount == 0:
-            raise HTTPException(404, "lista non trovata")
+            raise HTTPException(404, t("lista non trovata"))
     return {"id": list_id, "name": name}
 
 
 @app.delete("/api/lists/{list_id}", dependencies=[api])
 def delete_list(list_id: int):
     if list_id == db.WATCHLIST_ID:
-        raise HTTPException(400, "la lista 'Da vedere' non si può eliminare")
+        raise HTTPException(400, t("la lista 'Da vedere' non si può eliminare"))
     with db.connect() as con:
         con.execute("DELETE FROM list WHERE id=?", (list_id,))
     return {"ok": True}
@@ -292,7 +294,7 @@ def rematch(item_id: int, body: MatchIn):
     """Fix a wrong TMDB match: pin every file of the item to the given TMDB id."""
     n = scanner.set_match(item_id, body.tmdb_id)
     if n is None:
-        raise HTTPException(404, "non trovato")
+        raise HTTPException(404, t("non trovato"))
     return {"rematched": n}
 
 

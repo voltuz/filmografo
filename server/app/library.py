@@ -6,6 +6,7 @@ import time
 from datetime import date
 
 from . import db, naming
+from .i18n import stored_title, t
 
 WATCHED_RATIO = 0.92
 CONTINUE_MIN_MS = 60_000
@@ -93,7 +94,7 @@ def card(r, p=None, badges=None, stats=None, parent=None) -> dict:
     c = {
         "id": r["id"],
         "type": r["type"],
-        "title": r["title"],
+        "title": stored_title(r["title"]),
         "original_title": r["original_title"],
         "year": r["year"],
         "poster": img("poster", r["poster"]),
@@ -267,7 +268,7 @@ def collections(con) -> list[dict]:
             add(f"director:{d}", d, "director", r)
         if r["year"]:
             dec = r["year"] // 10 * 10
-            add(f"decade:{dec}", f"Anni {str(dec)[2:]}" if dec >= 1920 else f"{dec}s", "decade", r)
+            add(f"decade:{dec}", t("Anni {yy}", yy=str(dec)[2:], decade=dec) if dec >= 1920 else f"{dec}s", "decade", r)
         for g in db.loads(r["genres"], []):
             add(f"genre:{g}", g, "genre", r)
     out = []
@@ -310,6 +311,11 @@ def list_items(con, list_id: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------- home
+def list_name(list_id: int, name: str) -> str:
+    """The watchlist's default name is shown in the client's language until the user renames it."""
+    return t(name) if list_id == db.WATCHLIST_ID and name == db.WATCHLIST_NAME else name
+
+
 def home(con) -> list[dict]:
     rows: list[dict] = []
 
@@ -317,10 +323,12 @@ def home(con) -> list[dict]:
         if items:
             rows.append({"id": rid, "title": title, "kind": kind, "items": items})
 
-    row("continue", "Continua a guardare", continue_watching(con), "continue")
-    row("watchlist", db.WATCHLIST_NAME, list_items(con, db.WATCHLIST_ID))
-    row("recent_movies", "Film aggiunti di recente", recently_added(con))
-    row("recent_shows", "Serie TV", recent_shows(con))
+    row("continue", t("Continua a guardare"), continue_watching(con), "continue")
+    wl = con.execute("SELECT name FROM list WHERE id=?", (db.WATCHLIST_ID,)).fetchone()
+    row("watchlist", list_name(db.WATCHLIST_ID, wl["name"] if wl else db.WATCHLIST_NAME),
+        list_items(con, db.WATCHLIST_ID))
+    row("recent_movies", t("Film aggiunti di recente"), recently_added(con))
+    row("recent_shows", t("Serie TV"), recent_shows(con))
     cols = collections(con)
     crit = next((c for c in cols if c["kind"] == "criterion"), None)
     if crit:
@@ -328,8 +336,8 @@ def home(con) -> list[dict]:
     rng = random.Random(date.today().toordinal())
     directors = [c for c in cols if c["kind"] == "director"]
     for c in rng.sample(directors, min(3, len(directors))):
-        row(f"collection:{c['id']}", f"Regia di {c['title']}", collection_items(con, c["id"]))
-    row("unwatched", "Non ancora visti", unwatched_movies(con))
+        row(f"collection:{c['id']}", t("Regia di {name}", name=c["title"]), collection_items(con, c["id"]))
+    row("unwatched", t("Non ancora visti"), unwatched_movies(con))
     return rows
 
 
@@ -361,7 +369,7 @@ def detail(con, item_id: int) -> dict | None:
             f"SELECT e.season, COUNT(*) AS n, SUM(COALESCE(p.watched,0)) AS w FROM item e "
             f"LEFT JOIN progress p ON p.item_id=e.id WHERE e.parent_id=? AND {VISIBLE_FILE.format(a='e')} "
             f"GROUP BY e.season ORDER BY e.season = 0, e.season", (item_id,)).fetchall()
-        d["seasons"] = [{"season": s["season"], "title": "Speciali" if s["season"] == 0 else f"Stagione {s['season']}",
+        d["seasons"] = [{"season": s["season"], "title": t("Speciali") if s["season"] == 0 else t("Stagione {n}", n=s["season"]),
                          "episode_count": s["n"], "watched_count": s["w"] or 0} for s in seasons]
         d["next_up"] = next_up(con, item_id)
     return d

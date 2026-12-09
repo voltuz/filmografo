@@ -41,6 +41,7 @@ import it.filmografo.tv.data.Detail
 import it.filmografo.tv.data.MediaFile
 import it.filmografo.tv.data.ProgressBody
 import it.filmografo.tv.ui.FilmografoTheme
+import it.filmografo.tv.ui.Lang
 import it.filmografo.tv.ui.langName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,10 +148,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private suspend fun start(itemId: Long, fileId: Long?, fromStart: Boolean) {
         ui.loading = true; ui.error = null; ui.upNext = null; ui.controls = false
         val d = try { Graph.api.item(itemId) } catch (e: Exception) {
-            ui.error = "Impossibile caricare il titolo: ${e.message}"; delay(4000); finish(); return
+            ui.error = Lang.s.cantLoadTitle(e.message); delay(4000); finish(); return
         }
         val f = d.files.firstOrNull { it.id == fileId } ?: d.files.firstOrNull { it.id == d.resume?.fileId } ?: d.files.firstOrNull()
-        if (f == null) { ui.error = "Nessun file disponibile"; delay(3000); finish(); return }
+        if (f == null) { ui.error = Lang.s.noFileAvailable; delay(3000); finish(); return }
         detail = d; file = f
         if (d.type == "episode") {
             ui.title = d.showTitle ?: d.title
@@ -182,8 +183,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(Graph.api.url(s.url)))
                 .setMimeType(mime)
                 .setLanguage(iso2(s.lang))
-                .setLabel(listOfNotNull(langName(s.lang), if (s.forced) "forzati" else null,
-                    if (s.sdh) "SDH" else null, "esterni").joinToString(" · "))
+                .setLabel(listOfNotNull(langName(s.lang), if (s.forced) Lang.s.forcedTag else null,
+                    if (s.sdh) "SDH" else null, Lang.s.externalTag).joinToString(" · "))
                 .setSelectionFlags(if (s.forced) C.SELECTION_FLAG_FORCED else 0)
                 .setId("ext-${s.id}")
                 .build()
@@ -323,7 +324,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
         override fun onPlayerError(error: PlaybackException) {
             ui.loading = false
-            ui.error = "Errore di riproduzione (${error.errorCodeName}).\n${error.cause?.message ?: error.message ?: ""}"
+            ui.error = Lang.s.playbackError(error.errorCodeName, error.cause?.message ?: error.message ?: "")
         }
     }
 
@@ -473,13 +474,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (type == C.TRACK_TYPE_TEXT) {
             val none = groups.none { g -> (0 until g.length).any { g.isTrackSelected(it) } }
             if (!none) {
-                out += TrackOption("Sincronizzazione", "Ritardo " + formatSubDelay(ui.subDelayMs), false) { openSync() }
-                if (ui.subDelayMs != 0L) out += TrackOption("Azzera ritardo", null, false) {
+                out += TrackOption(Lang.s.sync, Lang.s.delayOf(formatSubDelay(ui.subDelayMs)), false) { openSync() }
+                if (ui.subDelayMs != 0L) out += TrackOption(Lang.s.resetDelay, null, false) {
                     setSubDelay(0)
                     ui.options = trackOptions(kind)
                 }
             }
-            out += TrackOption("Nessuno", null, none) {
+            out += TrackOption(Lang.s.none, null, none) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                 ui.options = trackOptions(kind)
@@ -493,13 +494,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 val a = info?.audio?.getOrNull(embedded)
                 val lang = langName(a?.lang ?: f.language)
                 (a?.label?.let { "$lang · $it" } ?: lang) to listOfNotNull(
-                    if (a?.commentary == true) "Commento" else null, a?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
+                    if (a?.commentary == true) Lang.s.commentary else null, a?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
             } else if (external) {
-                (f.label ?: langName(f.language)) to "File esterno"
+                (f.label ?: langName(f.language)) to Lang.s.externalFile
             } else {
                 val sInfo = info?.subs?.getOrNull(embedded)
                 val lang = langName(sInfo?.lang ?: f.language)
-                val extra = listOfNotNull(if (sInfo?.forced == true) "forzati" else null, if (sInfo?.sdh == true) "SDH" else null)
+                val extra = listOfNotNull(if (sInfo?.forced == true) Lang.s.forcedTag else null, if (sInfo?.sdh == true) "SDH" else null)
                 (if (extra.isEmpty()) lang else "$lang (${extra.joinToString(", ")})") to
                     listOfNotNull(sInfo?.format, sInfo?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
             }
@@ -575,7 +576,7 @@ class StatsCollector : AnalyticsListener {
             C.ENCODING_DTS_HD -> "Passthrough DTS-HD (bitstream)"
             C.ENCODING_DTS_UHD_P2 -> "Passthrough DTS:X (bitstream)"
             C.ENCODING_DTS -> "Passthrough DTS (bitstream)"
-            else -> "PCM ${config.channelConfig.let { Integer.bitCount(it) }} canali, ${config.sampleRate / 1000} kHz"
+            else -> Lang.s.pcmOutput(Integer.bitCount(config.channelConfig), config.sampleRate / 1000)
         }
     }
 
@@ -587,27 +588,28 @@ class StatsCollector : AnalyticsListener {
             C.COLOR_TRANSFER_ST2084 -> "HDR10"; C.COLOR_TRANSFER_HLG -> "HLG"; else -> "SDR"
         }
         val playingDv = v?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION && videoDecoder?.contains("DOVI", true) != false
+        val str = Lang.s
         val gamut = when {
-            playingDv -> "Dolby Vision ${v?.codecs ?: ""} (livello base $hdr)"
-            pv?.dv != null -> "$hdr (strato base del Dolby Vision P${pv.dv.profile})"
+            playingDv -> str.dvPlaying(v?.codecs ?: "", hdr)
+            pv?.dv != null -> str.dvBaseLayer(hdr, pv.dv.profile)
             else -> hdr
         }
         val fps = pv?.fps ?: v?.frameRate?.toDouble()?.takeIf { it > 0 }
         val buffered = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000
         return listOfNotNull(
-            "Video" to (v?.let { "${it.codecs ?: it.sampleMimeType} · ${it.width}×${it.height} · ${fps?.let { f -> "%.3f fps".format(f) } ?: "?"}" } ?: "–"),
-            "Gamma" to gamut,
-            "Decoder video" to (videoDecoder ?: "–"),
+            "Video" to (v?.let { "${it.codecs ?: it.sampleMimeType} · ${it.width}×${it.height} · ${fps?.let { f -> String.format(Lang.locale, "%.3f fps", f) } ?: "?"}" } ?: "–"),
+            str.statRange to gamut,
+            str.statVideoDecoder to (videoDecoder ?: "–"),
             "Audio" to (a?.let { "${it.sampleMimeType} · ${it.channelCount} ch · ${it.language ?: "?"}" } ?: "–"),
-            "Uscita audio" to (audioOutput ?: "–"),
-            audioDecoder?.let { "Decoder audio" to it },
-            "Sottotitoli" to (TrackRules.selected(player.currentTracks).second?.let { t ->
+            str.statAudioOutput to (audioOutput ?: "–"),
+            audioDecoder?.let { str.statAudioDecoder to it },
+            str.subtitles to (TrackRules.selected(player.currentTracks).second?.let { t ->
                 listOfNotNull(t.language, t.label, t.sampleMimeType?.substringAfter('/'),
-                    subDelayMs.takeIf { it != 0L }?.let { "ritardo " + formatSubDelay(it) }).joinToString(" · ")
-            } ?: "nessuno"),
-            "Buffer" to "$buffered s · ${bitrateEstimate / 1_000_000} Mb/s rete",
-            "Fotogrammi persi" to dropped.toString(),
-            "Sorgente" to "file originale dal NAS (nessuna ricodifica)",
+                    subDelayMs.takeIf { it != 0L }?.let { str.statDelay(formatSubDelay(it)) }).joinToString(" · ")
+            } ?: str.noneLower),
+            "Buffer" to str.statBuffer(buffered, bitrateEstimate / 1_000_000),
+            str.statDroppedFrames to dropped.toString(),
+            str.statSource to str.sourceOriginal,
         )
     }
 }

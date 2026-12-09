@@ -83,7 +83,7 @@ fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit =
         item(span = { GridItemSpan(maxLineSpan) }) { header() }
         if (cards.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("Niente da mostrare.", color = pal.muted, modifier = Modifier.padding(top = 40.dp))
+                Text(Lang.s.nothingToShow, color = pal.muted, modifier = Modifier.padding(top = 40.dp))
             }
         }
         items(cards, key = { it.id }) { c ->
@@ -107,13 +107,13 @@ private fun GridHeader(title: String, subtitle: String? = null, trailing: @Compo
 }
 
 /** Sort key, label, and whether its normal order is ascending (A→Z) rather than newest/highest first. */
-private val sorts = listOf(Triple("title", "Titolo", true), Triple("added", "Aggiunti", false),
-    Triple("year", "Anno", false), Triple("rating", "Voto", false))
+private fun sorts(s: Strings) = listOf(Triple("title", s.sortTitle, true), Triple("added", s.sortAdded, false),
+    Triple("year", s.sortYear, false), Triple("rating", s.sortRating, false))
 
 /** The sort pills of a library tab. The selected one shows its direction; pressing it again flips it. */
 @Composable
 private fun SortButtons(sort: String, reverse: Boolean, onChange: (sort: String, reverse: Boolean) -> Unit) {
-    sorts.forEach { (key, label, ascending) ->
+    sorts(Lang.s).forEach { (key, label, ascending) ->
         val selected = sort == key
         val up = ascending != reverse
         PillButton(label, { if (selected) onChange(key, !reverse) else onChange(key, false) }, selected = selected,
@@ -129,7 +129,7 @@ fun MoviesScreen(nav: Nav) {
     val gen = LibraryRefresh.generation
     Loaded(load(sort, reverse, tick, gen, cacheKey = "movies:$sort:$reverse") { Graph.api.movies(sort, reverse) }) { movies ->
         PosterGrid(movies, nav) {
-            GridHeader("Film", "${movies.size} titoli") {
+            GridHeader(Lang.s.tabMovies, Lang.s.titles(movies.size)) {
                 SortButtons(sort, reverse) { s, r -> sort = s; reverse = r }
                 Spacer(Modifier.weight(1f))
                 RefreshButton()
@@ -146,7 +146,7 @@ fun ShowsScreen(nav: Nav) {
     val gen = LibraryRefresh.generation
     Loaded(load(sort, reverse, tick, gen, cacheKey = "shows:$sort:$reverse") { Graph.api.shows(sort, reverse) }) { shows ->
         PosterGrid(shows, nav) {
-            GridHeader("Serie TV", "${shows.size} serie") {
+            GridHeader(Lang.s.tabShows, Lang.s.shows(shows.size)) {
                 SortButtons(sort, reverse) { s, r -> sort = s; reverse = r }
                 Spacer(Modifier.weight(1f))
                 RefreshButton()
@@ -167,7 +167,7 @@ fun CollectionsScreen(nav: Nav) {
             modifier = Modifier.fillMaxSize(),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                GridHeader("Collezioni", "Registi, saghe, generi e decenni") { Spacer(Modifier.weight(1f)); RefreshButton() }
+                GridHeader(Lang.s.tabCollections, Lang.s.collectionsSubtitle) { Spacer(Modifier.weight(1f)); RefreshButton() }
             }
             items(cols, key = { it.id }) { c ->
                 Column {
@@ -182,7 +182,7 @@ fun CollectionsScreen(nav: Nav) {
                     Spacer(Modifier.height(10.dp))
                     Text(c.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), color = pal.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${kindLabel(c.kind)} · ${c.count} film", color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
+                    Text("${kindLabel(c.kind)} · ${Lang.s.films(c.count)}", color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
                 }
             }
         }
@@ -191,8 +191,8 @@ fun CollectionsScreen(nav: Nav) {
 }
 
 private fun kindLabel(kind: String) = when (kind) {
-    "director" -> "Regista"; "saga" -> "Saga"; "genre" -> "Genere"; "decade" -> "Decennio"
-    "criterion" -> "Edizioni"; else -> kind
+    "director" -> Lang.s.kindDirector; "saga" -> Lang.s.kindSaga; "genre" -> Lang.s.kindGenre
+    "decade" -> Lang.s.kindDecade; "criterion" -> Lang.s.kindCriterion; else -> kind
 }
 
 @Composable
@@ -200,7 +200,7 @@ fun CollectionScreen(nav: Nav, id: String) {
     val tick = rememberRefreshTick()
     val title = if (id == "criterion") "Criterion Collection" else id.substringAfter(":")
     Loaded(load(id, tick, LibraryRefresh.generation, cacheKey = "collection:$id") { Graph.api.collection(id) }) { cards ->
-        PosterGrid(cards, nav) { GridHeader(title, "${cards.size} film") }
+        PosterGrid(cards, nav) { GridHeader(title, Lang.s.films(cards.size)) }
     }
 }
 
@@ -219,7 +219,7 @@ fun ListsScreen(nav: Nav) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { GridHeader("Liste", "Le tue raccolte personali") }
+            item(span = { GridItemSpan(maxLineSpan) }) { GridHeader(Lang.s.tabLists, Lang.s.listsSubtitle) }
             items(lists, key = { it.id }) { l ->
                 Tile({ nav.list(l.id) }, Modifier.fillMaxWidth().height(96.dp)
                     .let { if (l == lists.first()) it.focusRequester(first) else it }, focusedScale = 1.04f,
@@ -229,7 +229,7 @@ fun ListsScreen(nav: Nav) {
                         Spacer(Modifier.width(16.dp))
                         Column {
                             Text(l.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = pal.text)
-                            Text(if (l.count == 1) "1 titolo" else "${l.count} titoli", color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
+                            Text(Lang.s.titles(l.count), color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
                         }
                     }
                 }
@@ -241,8 +241,8 @@ fun ListsScreen(nav: Nav) {
                         val n = newName.trim()
                         if (n.isNotEmpty()) scope.launch { runCatching { Graph.api.createList(n) }; newName = ""; reload++ }
                     }
-                    TvTextField(newName, { newName = it }, "Nome della nuova lista", Modifier.width(380.dp), onDone = { create() })
-                    PillButton("Crea lista", { create() }, icon = Icons.Default.Add)
+                    TvTextField(newName, { newName = it }, Lang.s.newListName, Modifier.width(380.dp), onDone = { create() })
+                    PillButton(Lang.s.createList, { create() }, icon = Icons.Default.Add)
                 }
             }
         }
@@ -255,12 +255,12 @@ fun ListScreen(nav: Nav, id: Long) {
     val tick = rememberRefreshTick()
     val scope = rememberCoroutineScope()
     val lists = load(Unit, cacheKey = "lists") { Graph.api.lists() }
-    val name = (lists as? Load.Ok)?.value?.firstOrNull { it.id == id }?.name ?: "Lista"
+    val name = (lists as? Load.Ok)?.value?.firstOrNull { it.id == id }?.name ?: Lang.s.listFallback
     Loaded(load(id, tick, cacheKey = "list:$id") { Graph.api.list(id) }) { cards ->
         PosterGrid(cards, nav) {
-            GridHeader(name, if (cards.size == 1) "1 titolo" else "${cards.size} titoli") {
+            GridHeader(name, Lang.s.titles(cards.size)) {
                 if (id != it.filmografo.tv.data.Api.WATCHLIST) {
-                    PillButton("Elimina lista", {
+                    PillButton(Lang.s.deleteList, {
                         scope.launch { runCatching { Graph.api.deleteList(id) }; nav.back() }
                     }, icon = androidx.compose.material.icons.Icons.Default.Delete)
                 }
@@ -288,12 +288,12 @@ fun SearchScreen(nav: Nav) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(top = 8.dp)) {
-                Text("Cerca", style = MaterialTheme.typography.headlineLarge, color = pal.text)
+                Text(Lang.s.tabSearch, style = MaterialTheme.typography.headlineLarge, color = pal.text)
                 Spacer(Modifier.height(14.dp))
-                TvTextField(query, { query = it }, "Titolo, regista o attore", Modifier.width(640.dp).focusRequester(field),
+                TvTextField(query, { query = it }, Lang.s.searchHint, Modifier.width(640.dp).focusRequester(field),
                     leading = { Icon(Icons.Outlined.Search, null, tint = pal.muted, modifier = Modifier.size(22.dp)) })
                 if (query.isNotBlank() && results.isEmpty()) {
-                    Text("Nessun risultato per “$query”", color = pal.muted, modifier = Modifier.padding(top = 18.dp))
+                    Text(Lang.s.noResults(query), color = pal.muted, modifier = Modifier.padding(top = 18.dp))
                 }
             }
         }

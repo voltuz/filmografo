@@ -26,7 +26,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import db
+from . import db, i18n
+from .i18n import t
 from .auth import api
 from .config import settings
 
@@ -55,7 +56,7 @@ def _payload() -> bytes:
 def _session(sid: str) -> dict:
     s = _sessions.get(sid)
     if s is None or s["expires"] < time.time():
-        raise HTTPException(404, "test scaduto: ricomincia")
+        raise HTTPException(404, t("test scaduto: ricomincia"))
     return s
 
 
@@ -163,7 +164,7 @@ def disk(id: str, seconds: float = Query(3, gt=0, le=6)):
         rows = con.execute("SELECT path, size FROM file WHERE missing=0 ORDER BY size DESC LIMIT 10").fetchall()
     rows = [r for r in rows if r["size"] > 64 * CHUNK]
     if not rows:
-        return {"mbps": None, "reason": "nessun file abbastanza grande"}
+        return {"mbps": None, "reason": t("nessun file abbastanza grande")}
     r = random.choice(rows)
     span = min(r["size"] // 2, 1536 * CHUNK)
     offset = random.randrange(0, r["size"] - span) // 4096 * 4096
@@ -269,8 +270,8 @@ def up_symmetric(down: float, up: float | None) -> bool:
 
 
 def _fmt(x: float) -> str:
-    """Italian style: 8.974 · 99 · 0,4"""
-    return f"{x:,.0f}".replace(",", ".") if x >= 10 else f"{x:.1f}".replace(".", ",")
+    """8.974 · 99 · 0,4 (Italian) or 8,974 · 99 · 0.4 (English)."""
+    return i18n.num(x)
 
 
 def report(session: dict, m: FinishIn) -> dict:
@@ -293,119 +294,133 @@ def report(session: dict, m: FinishIn) -> dict:
         floor = min(avg, worst or avg)
         too_fast = [x for x in lib["rates"] if x * PEAK_FACTOR > floor]
         if floor >= need:
-            f.append(_finding("ok", "Abbastanza veloce per tutta la libreria",
-                              f"Il file più esigente, {lib['max_title']}, ha una media di {_fmt(lib['max_mbps'])} Mb/s "
-                              f"e nei picchi può arrivare a circa {_fmt(need)} Mb/s: anche il secondo più lento del test "
-                              f"({_fmt(floor)} Mb/s) basta."))
+            f.append(_finding("ok", t("Abbastanza veloce per tutta la libreria"),
+                              t("Il file più esigente, {title}, ha una media di {avg} Mb/s e nei picchi può arrivare "
+                                "a circa {peak} Mb/s: anche il secondo più lento del test ({floor} Mb/s) basta.",
+                                title=lib["max_title"], avg=_fmt(lib["max_mbps"]), peak=_fmt(need), floor=_fmt(floor))))
         elif floor >= lib["max_mbps"]:
-            f.append(_finding("warn", "Al limite per i file più pesanti",
-                              f"{len(too_fast)} file potrebbero fermarsi a caricare nei punti più pesanti, per esempio "
-                              f"{lib['max_title']} ({_fmt(lib['max_mbps'])} Mb/s di media, picchi fino a {_fmt(need)})."))
+            f.append(_finding("warn", t("Al limite per i file più pesanti"),
+                              t("{n} file potrebbero fermarsi a caricare nei punti più pesanti, per esempio {title} "
+                                "({avg} Mb/s di media, picchi fino a {peak}).",
+                                n=len(too_fast), title=lib["max_title"], avg=_fmt(lib["max_mbps"]), peak=_fmt(need))))
         else:
-            f.append(_finding("bad", "Troppo lenta per una parte della libreria",
-                              f"{len(too_fast)} file su {lib['files']} superano la velocità misurata nei momenti più lenti "
-                              f"({_fmt(floor)} Mb/s): si fermeranno a caricare. Il più pesante è {lib['max_title']} "
-                              f"({_fmt(lib['max_mbps'])} Mb/s di media)."))
+            f.append(_finding("bad", t("Troppo lenta per una parte della libreria"),
+                              t("{n} file su {total} superano la velocità misurata nei momenti più lenti ({floor} Mb/s): "
+                                "si fermeranno a caricare. Il più pesante è {title} ({avg} Mb/s di media).",
+                                n=len(too_fast), total=lib["files"], floor=_fmt(floor), title=lib["max_title"],
+                                avg=_fmt(lib["max_mbps"]))))
     if avg and worst is not None and worst < 0.6 * avg:
-        f.append(_finding("warn", "Velocità instabile",
-                          f"Durante il test è scesa fino a {_fmt(worst)} Mb/s contro una media di {_fmt(avg)}. Succede "
-                          "soprattutto in Wi-Fi, con interferenze o altri dispositivi che scaricano."))
-    link = next((name for cap, name in ((10000, "10 Gb/s"), (5000, "5 Gb/s"), (2500, "2,5 Gb/s"), (1000, "1 Gb/s"))
-                 if avg and 0.8 * cap <= avg <= 1.05 * cap), None)
+        f.append(_finding("warn", t("Velocità instabile"),
+                          t("Durante il test è scesa fino a {worst} Mb/s contro una media di {avg}. Succede soprattutto "
+                            "in Wi-Fi, con interferenze o altri dispositivi che scaricano.",
+                            worst=_fmt(worst), avg=_fmt(avg))))
+    link = next((f"{_fmt(cap / 1000)} Gb/s" if cap % 1000 else f"{cap // 1000} Gb/s"
+                 for cap in (10000, 5000, 2500, 1000) if avg and 0.8 * cap <= avg <= 1.05 * cap), None)
     if link:
-        f.append(_finding("info", f"Al massimo di un collegamento da {link}",
-                          f"{_fmt(avg)} Mb/s è quasi tutto quello che un collegamento da {link} può dare: "
-                          "la rete non è un problema."))
+        f.append(_finding("info", t("Al massimo di un collegamento da {link}", link=link),
+                          t("{avg} Mb/s è quasi tutto quello che un collegamento da {link} può dare: la rete non è un "
+                            "problema.", avg=_fmt(avg), link=link)))
 
     # Packet loss (UDP on the Shield, TCP retransmissions for browsers).
     if loss is not None:
         worst_loss = max(loss, loss_loaded or 0)
         if worst_loss == 0:
-            f.append(_finding("ok", "Nessun pacchetto perso", "Né a rete libera né durante lo scaricamento."))
+            f.append(_finding("ok", t("Nessun pacchetto perso"), t("Né a rete libera né durante lo scaricamento.")))
         elif worst_loss < 1:
-            f.append(_finding("warn", f"Qualche pacchetto perso ({_fmt(worst_loss)}%)",
-                              "Poco, ma su una rete di casa dovrebbe essere zero: di solito è il Wi-Fi."))
+            f.append(_finding("warn", t("Qualche pacchetto perso ({pct}%)", pct=_fmt(worst_loss)),
+                              t("Poco, ma su una rete di casa dovrebbe essere zero: di solito è il Wi-Fi.")))
         else:
-            f.append(_finding("bad", f"Perdita di pacchetti alta ({_fmt(worst_loss)}%)",
-                              "Rallenta molto lo streaming: controlla il segnale Wi-Fi o il cavo di rete."))
+            f.append(_finding("bad", t("Perdita di pacchetti alta ({pct}%)", pct=_fmt(worst_loss)),
+                              t("Rallenta molto lo streaming: controlla il segnale Wi-Fi o il cavo di rete.")))
     elif retrans is not None:
         if retrans < 0.5:
-            f.append(_finding("ok", "Nessuna perdita rilevante", f"Il NAS ha dovuto ritrasmettere il {_fmt(retrans)}% dei dati."))
+            f.append(_finding("ok", t("Nessuna perdita rilevante"),
+                              t("Il NAS ha dovuto ritrasmettere il {pct}% dei dati.", pct=_fmt(retrans))))
         elif retrans < 2:
-            f.append(_finding("warn", f"Qualche perdita ({_fmt(retrans)}% ritrasmesso)", "Di solito è il Wi-Fi di questo dispositivo."))
+            f.append(_finding("warn", t("Qualche perdita ({pct}% ritrasmesso)", pct=_fmt(retrans)),
+                              t("Di solito è il Wi-Fi di questo dispositivo.")))
         else:
-            f.append(_finding("bad", f"Molte perdite ({_fmt(retrans)}% ritrasmesso)", "Il collegamento perde pacchetti: controlla Wi-Fi o cavi."))
+            f.append(_finding("bad", t("Molte perdite ({pct}% ritrasmesso)", pct=_fmt(retrans)),
+                              t("Il collegamento perde pacchetti: controlla Wi-Fi o cavi.")))
 
     # Latency.
     if latency:
+        ms = _fmt(latency["avg"])
         if latency["avg"] < 5:
-            f.append(_finding("ok", f"Latenza ottima ({_fmt(latency['avg'])} ms)", "Normale per una rete di casa."))
+            f.append(_finding("ok", t("Latenza ottima ({ms} ms)", ms=ms), t("Normale per una rete di casa.")))
         elif latency["avg"] < 30:
-            f.append(_finding("info", f"Latenza un po' alta ({_fmt(latency['avg'])} ms)",
-                              "Non disturba la riproduzione, ma in una rete di casa via cavo starebbe sotto i 2 ms."))
+            f.append(_finding("info", t("Latenza un po' alta ({ms} ms)", ms=ms),
+                              t("Non disturba la riproduzione, ma in una rete di casa via cavo starebbe sotto i 2 ms.")))
         else:
-            f.append(_finding("warn", f"Latenza alta ({_fmt(latency['avg'])} ms)",
-                              "Avvio e salti nel film saranno più lenti. Tipico di un Wi-Fi debole o di un ripetitore."))
+            f.append(_finding("warn", t("Latenza alta ({ms} ms)", ms=ms),
+                              t("Avvio e salti nel film saranno più lenti. Tipico di un Wi-Fi debole o di un ripetitore.")))
         if latency["jitter"] > 10:
-            f.append(_finding("info", f"Latenza irregolare (variazione {_fmt(latency['jitter'])} ms)",
-                              "Le risposte arrivano a tempi molto diversi: segno di Wi-Fi congestionato."))
+            f.append(_finding("info", t("Latenza irregolare (variazione {ms} ms)", ms=_fmt(latency["jitter"])),
+                              t("Le risposte arrivano a tempi molto diversi: segno di Wi-Fi congestionato.")))
     if latency and loaded and loaded["avg"] - latency["avg"] > 50:
-        f.append(_finding("info", f"Con la rete piena la latenza sale a {_fmt(loaded['avg'])} ms",
-                          "Durante lo scaricamento le risposte rallentano molto (bufferbloat). Per i film va bene, "
-                          "ma è il motivo per cui salti e cambi di traccia possono sembrare lenti."))
+        f.append(_finding("info", t("Con la rete piena la latenza sale a {ms} ms", ms=_fmt(loaded["avg"])),
+                          t("Durante lo scaricamento le risposte rallentano molto (bufferbloat). Per i film va bene, "
+                            "ma è il motivo per cui salti e cambi di traccia possono sembrare lenti.")))
 
     # Network link.
     if net.get("type") == "ethernet":
-        f.append(_finding("ok", "Collegato via cavo", "La scelta migliore per i file 4K."))
+        f.append(_finding("ok", t("Collegato via cavo"), t("La scelta migliore per i file 4K.")))
         if avg and up_symmetric(avg, upload) and 80 <= avg <= 105:
-            f.append(_finding("warn", "Il cavo va a 100 Mb/s",
-                              "Il collegamento si è fermato al limite dei vecchi 100 Mb/s: un cavo rovinato o di categoria "
-                              "bassa, oppure una porta lenta dello switch. Con un collegamento gigabit andrebbe circa 9 volte più veloce."))
+            f.append(_finding("warn", t("Il cavo va a 100 Mb/s"),
+                              t("Il collegamento si è fermato al limite dei vecchi 100 Mb/s: un cavo rovinato o di "
+                                "categoria bassa, oppure una porta lenta dello switch. Con un collegamento gigabit "
+                                "andrebbe circa 9 volte più veloce.")))
         elif avg and 120 <= avg < 600:
-            f.append(_finding("info", f"Via cavo ci si aspetterebbe di più ({_fmt(avg)} Mb/s)",
-                              "Un cavo gigabit diretto arriva a circa 900 Mb/s. In mezzo c'è probabilmente qualcosa di più lento: "
-                              "adattatori powerline (rete elettrica), un ripetitore o sistema mesh, o uno switch lento. "
-                              "Se i film non si fermano non serve cambiare nulla."))
+            f.append(_finding("info", t("Via cavo ci si aspetterebbe di più ({avg} Mb/s)", avg=_fmt(avg)),
+                              t("Un cavo gigabit diretto arriva a circa 900 Mb/s. In mezzo c'è probabilmente qualcosa "
+                                "di più lento: adattatori powerline (rete elettrica), un ripetitore o sistema mesh, o "
+                                "uno switch lento. Se i film non si fermano non serve cambiare nulla.")))
     elif net.get("type") == "wifi":
         rssi, freq = net.get("rssi"), net.get("freq_mhz")
-        band = ("6 GHz" if freq and freq >= 5925 else "5 GHz" if freq and freq >= 4900 else "2,4 GHz" if freq else None)
+        band = ("6 GHz" if freq and freq >= 5925 else "5 GHz" if freq and freq >= 4900
+                else f"{_fmt(2.4)} GHz" if freq else None)
         link = net.get("link_mbps")
-        extra = ", ".join(x for x in [band and f"banda {band}", link and f"collegamento a {link} Mb/s"] if x)
+        extra = ", ".join(x for x in [band and t("banda {band}", band=band),
+                                      link and t("collegamento a {link} Mb/s", link=link)] if x)
         if rssi is not None:
             if rssi >= -60:
-                f.append(_finding("ok", f"Segnale Wi-Fi buono ({rssi} dBm)", extra))
+                f.append(_finding("ok", t("Segnale Wi-Fi buono ({rssi} dBm)", rssi=rssi), extra))
             elif rssi >= -70:
-                f.append(_finding("warn", f"Segnale Wi-Fi discreto ({rssi} dBm)",
-                                  (extra + ". " if extra else "") + "Avvicinare il router o usare un cavo aiuta con i file pesanti."))
+                f.append(_finding("warn", t("Segnale Wi-Fi discreto ({rssi} dBm)", rssi=rssi),
+                                  (extra + ". " if extra else "")
+                                  + t("Avvicinare il router o usare un cavo aiuta con i file pesanti.")))
             else:
-                f.append(_finding("bad", f"Segnale Wi-Fi debole ({rssi} dBm)",
-                                  (extra + ". " if extra else "") + "Per i film 4K serve un cavo di rete o un punto di accesso più vicino."))
+                f.append(_finding("bad", t("Segnale Wi-Fi debole ({rssi} dBm)", rssi=rssi),
+                                  (extra + ". " if extra else "")
+                                  + t("Per i film 4K serve un cavo di rete o un punto di accesso più vicino.")))
         if freq and freq < 3000:
-            f.append(_finding("warn", "Wi-Fi a 2,4 GHz",
-                              "È la banda più lenta e disturbata: collega il Shield alla rete a 5 GHz o, meglio, con un cavo."))
+            f.append(_finding("warn", t("Wi-Fi a {ghz} GHz", ghz=_fmt(2.4)),
+                              t("È la banda più lenta e disturbata: collega il Shield alla rete a 5 GHz o, meglio, "
+                                "con un cavo.")))
 
     # NAS disk.
     if disk and disk.get("mbps") is not None:
         if lib["max_mbps"] and disk["mbps"] < lib["max_mbps"] * PEAK_FACTOR:
-            f.append(_finding("warn", f"Il disco del NAS legge a {_fmt(disk['mbps'])} Mb/s",
-                              "Più lento della rete per i file più pesanti: il collo di bottiglia potrebbe essere lui "
-                              "(dischi occupati, RAID in ricostruzione, molte attività insieme)."))
+            f.append(_finding("warn", t("Il disco del NAS legge a {mbps} Mb/s", mbps=_fmt(disk["mbps"])),
+                              t("Più lento della rete per i file più pesanti: il collo di bottiglia potrebbe essere lui "
+                                "(dischi occupati, RAID in ricostruzione, molte attività insieme).")))
         else:
-            f.append(_finding("ok", f"Il disco del NAS legge a {_fmt(disk['mbps'])} Mb/s",
-                              "Più che sufficiente: non è lui a limitare lo streaming."))
+            f.append(_finding("ok", t("Il disco del NAS legge a {mbps} Mb/s", mbps=_fmt(disk["mbps"])),
+                              t("Più che sufficiente: non è lui a limitare lo streaming.")))
 
     if upload is not None:
-        f.append(_finding("info", f"Upload {_fmt(upload)} Mb/s", "Per guardare i film conta solo la velocità verso il dispositivo."))
+        f.append(_finding("info", t("Upload {mbps} Mb/s", mbps=_fmt(upload)),
+                          t("Per guardare i film conta solo la velocità verso il dispositivo.")))
     if not shield:
-        f.append(_finding("info", "Test fatto da questo browser",
-                          "Misura il collegamento tra questo computer o telefono e il NAS, non quello del Shield: "
-                          "per il Shield usa Impostazioni → Test della connessione sul TV."))
+        f.append(_finding("info", t("Test fatto da questo browser"),
+                          t("Misura il collegamento tra questo computer o telefono e il NAS, non quello del Shield: "
+                            "per il Shield usa Impostazioni → Test della connessione sul TV.")))
 
     order = {"bad": 0, "warn": 1, "ok": 2, "info": 3}
     f.sort(key=lambda x: order[x["level"]])
     level = "bad" if any(x["level"] == "bad" for x in f) else "warn" if any(x["level"] == "warn" for x in f) else "ok"
-    verdict = {"ok": "Connessione ottima per Filmografo", "warn": "Funziona, con qualche limite",
-               "bad": "Ci sono problemi che possono bloccare la riproduzione"}[level]
+    verdict = t({"ok": "Connessione ottima per Filmografo", "warn": "Funziona, con qualche limite",
+                 "bad": "Ci sono problemi che possono bloccare la riproduzione"}[level])
     return {
         "time": time.time(), "client": session["client"], "device": session["device"],
         "verdict": {"level": level, "title": verdict},

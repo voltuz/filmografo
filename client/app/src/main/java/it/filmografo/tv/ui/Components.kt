@@ -112,7 +112,7 @@ fun <T> load(vararg keys: Any?, cacheKey: String? = null, block: suspend () -> T
 fun <T> Loaded(state: Load<T>, content: @Composable (T) -> Unit) {
     when (state) {
         is Load.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingDots() }
-        is Load.Err -> CenterText("Non riesco a raggiungere il server.\n${state.error.message ?: ""}")
+        is Load.Err -> CenterText(Lang.s.serverUnreachable(state.error.message ?: ""))
         is Load.Ok -> content(state.value)
     }
 }
@@ -356,7 +356,7 @@ fun PosterCard(
         Spacer(Modifier.height(10.dp))
         Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold, fontFamily = Sans, color = pal.text)
-        val sub = listOfNotNull(card.year?.toString(), card.episodeCount?.let { "$it episodi" }).joinToString(" · ")
+        val sub = listOfNotNull(card.year?.toString(), card.episodeCount?.let { Lang.s.episodes(it) }).joinToString(" · ")
         if (sub.isNotEmpty()) Text(sub, maxLines = 1, fontSize = 12.sp, fontFamily = Sans, color = pal.muted)
     }
 }
@@ -402,8 +402,8 @@ private fun wideSubtitle(card: CardData, showShowTitle: Boolean): String {
     val total = (card.runtimeMin ?: 0) * 60_000L
     if (card.progress > 0f && !card.watched && total > 0) {
         val left = ((total * (1 - card.progress)) / 60_000).toInt().coerceAtLeast(1)
-        parts += "mancano $left min"
-    } else if (!showShowTitle && card.runtimeMin != null) parts += "${card.runtimeMin} min"
+        parts += Lang.s.minutesLeft(left)
+    } else if (!showShowTitle && card.runtimeMin != null) parts += Lang.s.minutes(card.runtimeMin)
     return parts.joinToString(" · ")
 }
 
@@ -417,7 +417,7 @@ fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
 @Composable
 private fun WatchedDot(modifier: Modifier = Modifier) {
     Box(modifier.padding(8.dp).size(24.dp).clip(CircleShape).background(pal.watched), contentAlignment = Alignment.Center) {
-        Icon(Icons.Default.Check, contentDescription = "Visto", tint = pal.bg, modifier = Modifier.size(16.dp))
+        Icon(Icons.Default.Check, contentDescription = Lang.s.watched, tint = pal.bg, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -518,28 +518,61 @@ fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-fun formatRuntime(min: Int?): String? = min?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
+fun formatRuntime(min: Int?): String? =
+    min?.takeIf { it > 0 }?.let { if (it >= 60) Lang.s.hoursMinutes(it / 60, it % 60) else Lang.s.minutes(it) }
 
-val LANG_NAMES = mapOf(
-    "ita" to "Italiano", "it" to "Italiano", "eng" to "Inglese", "en" to "Inglese", "fre" to "Francese",
-    "fra" to "Francese", "fr" to "Francese", "ger" to "Tedesco", "deu" to "Tedesco", "de" to "Tedesco",
-    "spa" to "Spagnolo", "es" to "Spagnolo", "jpn" to "Giapponese", "ja" to "Giapponese", "kor" to "Coreano",
-    "ko" to "Coreano", "rus" to "Russo", "ru" to "Russo", "nor" to "Norvegese", "no" to "Norvegese",
-    "nb" to "Norvegese", "chi" to "Cinese", "zho" to "Cinese", "zh" to "Cinese", "por" to "Portoghese",
-    "pt" to "Portoghese", "dut" to "Olandese", "nl" to "Olandese", "swe" to "Svedese", "sv" to "Svedese",
-    "dan" to "Danese", "da" to "Danese", "fin" to "Finlandese", "fi" to "Finlandese", "pol" to "Polacco",
-    "pl" to "Polacco", "cze" to "Ceco", "ces" to "Ceco", "cs" to "Ceco", "gre" to "Greco", "ell" to "Greco",
-    "el" to "Greco", "hun" to "Ungherese", "hu" to "Ungherese", "ara" to "Arabo", "ar" to "Arabo",
-    "hin" to "Hindi", "hi" to "Hindi", "bul" to "Bulgaro", "bg" to "Bulgaro", "hrv" to "Croato", "hr" to "Croato",
-    "est" to "Estone", "et" to "Estone", "tur" to "Turco", "tr" to "Turco", "heb" to "Ebraico", "he" to "Ebraico",
-    "ice" to "Islandese", "isl" to "Islandese", "is" to "Islandese", "ind" to "Indonesiano", "id" to "Indonesiano",
-    "lav" to "Lettone", "lv" to "Lettone", "lit" to "Lituano", "lt" to "Lituano", "slv" to "Sloveno", "sl" to "Sloveno",
-    "rum" to "Rumeno", "ron" to "Rumeno", "ro" to "Rumeno", "nob" to "Norvegese", "nno" to "Norvegese",
-    "tha" to "Thailandese", "th" to "Thailandese", "vie" to "Vietnamita", "vi" to "Vietnamita",
-    "ukr" to "Ucraino", "uk" to "Ucraino", "slo" to "Slovacco", "slk" to "Slovacco", "sk" to "Slovacco",
-    "may" to "Malese", "msa" to "Malese", "ms" to "Malese", "cat" to "Catalano", "ca" to "Catalano",
-    "srp" to "Serbo", "sr" to "Serbo", "per" to "Persiano", "fas" to "Persiano", "fa" to "Persiano",
-    "tam" to "Tamil", "ta" to "Tamil", "tel" to "Telugu", "te" to "Telugu", "fil" to "Filippino", "tgl" to "Filippino",
-)
+/** Language names (Italian, English) by ISO 639-1 / 639-2 code; every alias of a language shares one entry. */
+val LANG_NAMES: Map<String, Pair<String, String>> = listOf(
+    lang("Italiano", "Italian", "ita", "it"),
+    lang("Inglese", "English", "eng", "en"),
+    lang("Francese", "French", "fre", "fra", "fr"),
+    lang("Tedesco", "German", "ger", "deu", "de"),
+    lang("Spagnolo", "Spanish", "spa", "es"),
+    lang("Giapponese", "Japanese", "jpn", "ja"),
+    lang("Coreano", "Korean", "kor", "ko"),
+    lang("Russo", "Russian", "rus", "ru"),
+    lang("Norvegese", "Norwegian", "nor", "no", "nb", "nob", "nno"),
+    lang("Cinese", "Chinese", "chi", "zho", "zh"),
+    lang("Portoghese", "Portuguese", "por", "pt"),
+    lang("Olandese", "Dutch", "dut", "nl"),
+    lang("Svedese", "Swedish", "swe", "sv"),
+    lang("Danese", "Danish", "dan", "da"),
+    lang("Finlandese", "Finnish", "fin", "fi"),
+    lang("Polacco", "Polish", "pol", "pl"),
+    lang("Ceco", "Czech", "cze", "ces", "cs"),
+    lang("Greco", "Greek", "gre", "ell", "el"),
+    lang("Ungherese", "Hungarian", "hun", "hu"),
+    lang("Arabo", "Arabic", "ara", "ar"),
+    lang("Hindi", "Hindi", "hin", "hi"),
+    lang("Bulgaro", "Bulgarian", "bul", "bg"),
+    lang("Croato", "Croatian", "hrv", "hr"),
+    lang("Estone", "Estonian", "est", "et"),
+    lang("Turco", "Turkish", "tur", "tr"),
+    lang("Ebraico", "Hebrew", "heb", "he"),
+    lang("Islandese", "Icelandic", "ice", "isl", "is"),
+    lang("Indonesiano", "Indonesian", "ind", "id"),
+    lang("Lettone", "Latvian", "lav", "lv"),
+    lang("Lituano", "Lithuanian", "lit", "lt"),
+    lang("Sloveno", "Slovenian", "slv", "sl"),
+    lang("Rumeno", "Romanian", "rum", "ron", "ro"),
+    lang("Thailandese", "Thai", "tha", "th"),
+    lang("Vietnamita", "Vietnamese", "vie", "vi"),
+    lang("Ucraino", "Ukrainian", "ukr", "uk"),
+    lang("Slovacco", "Slovak", "slo", "slk", "sk"),
+    lang("Malese", "Malay", "may", "msa", "ms"),
+    lang("Catalano", "Catalan", "cat", "ca"),
+    lang("Serbo", "Serbian", "srp", "sr"),
+    lang("Persiano", "Persian", "per", "fas", "fa"),
+    lang("Tamil", "Tamil", "tam", "ta"),
+    lang("Telugu", "Telugu", "tel", "te"),
+    lang("Filippino", "Filipino", "fil", "tgl"),
+).flatten().toMap()
 
-fun langName(code: String?): String = code?.let { LANG_NAMES[it.lowercase()] ?: it.uppercase() } ?: "Sconosciuta"
+private fun lang(italian: String, english: String, vararg codes: String) = codes.map { it to (italian to english) }
+
+/** The language's name in the app's language; unknown codes are shown as they are, in capitals. */
+fun langName(code: String?): String {
+    if (code == null) return Lang.s.unknownLanguage
+    val names = LANG_NAMES[code.lowercase()] ?: return code.uppercase()
+    return if (Lang.code == "en") names.second else names.first
+}

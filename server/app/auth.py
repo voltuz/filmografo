@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Query, Request
 
 from . import store
 from .store import SESSION_COOKIE
+from .i18n import t as tr
 
 
 def auth(request: Request, t: str | None = Query(default=None)) -> None:
@@ -19,7 +20,7 @@ def auth(request: Request, t: str | None = Query(default=None)) -> None:
         return
     if store.valid_session(request.cookies.get(SESSION_COOKIE)):
         return
-    raise HTTPException(401, "token non valido")
+    raise HTTPException(401, tr("token non valido"))
 
 
 api = Depends(auth)

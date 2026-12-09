@@ -2,6 +2,7 @@ package it.filmografo.tv.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import it.filmografo.tv.ui.Lang
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -44,6 +45,10 @@ class Prefs(context: Context) {
     var theme: String
         get() = sp.getString("theme", "espresso") ?: "espresso"
         set(v) = sp.edit().putString("theme", v).apply()
+    /** UI language: "it" or "en". */
+    var language: String
+        get() = sp.getString("lang", "it") ?: "it"
+        set(v) = sp.edit().putString("lang", v).apply()
     var showStats: Boolean
         get() = sp.getBoolean("stats", false)
         set(v) = sp.edit().putBoolean("stats", v).apply()
@@ -73,16 +78,22 @@ class Prefs(context: Context) {
 class Api(private val prefs: Prefs) {
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
 
-    /** Shared by the API, the image loader and the player, so every request carries the token. */
+    /**
+     * Shared by the API, the image loader and the player, so every request carries the token, and the app's
+     * language as Accept-Language (the server answers with its own text, like row titles, in that language).
+     */
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val req = chain.request()
             val ours = runCatching { req.url.host == prefs.serverUrl.toHttpUrl().host }.getOrDefault(false)
+            val b = req.newBuilder()
+            if (req.header("Accept-Language") == null) b.header("Accept-Language", Lang.code)
             if (ours && prefs.token.isNotEmpty() && req.header("Authorization") == null) {
-                chain.proceed(req.newBuilder().header("Authorization", "Bearer ${prefs.token}").build())
-            } else chain.proceed(req)
+                b.header("Authorization", "Bearer ${prefs.token}")
+            }
+            chain.proceed(b.build())
         }
         .build()
 

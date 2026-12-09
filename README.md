@@ -28,16 +28,18 @@
 
 ### On the TV
 
+Screenshots in English; Italian is the default and one setting away (see [Language](#language--lingua)).
+
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/tv-home.jpg" alt="Home"><br>
-      <sub><b>Home</b> — the film you're on fills the screen; Continua a guardare, recently added, Criterion, directors.</sub></td>
+      <sub><b>Home</b> — the film you're on fills the screen; Continue watching, recently added, Criterion, directors.</sub></td>
     <td width="50%"><img src="docs/screenshots/tv-film-page.jpg" alt="Film page"><br>
       <sub><b>Film page</b> — 4K · Dolby Vision P7 · Atmos badges, every version of the film, and the tech sheet read from the file.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/tv-films.jpg" alt="Films"><br>
-      <sub><b>Film</b> — the whole library, sortable by title, date added, year or rating, both ways.</sub></td>
+    <td><img src="docs/screenshots/tv-films.jpg" alt="Movies"><br>
+      <sub><b>Movies</b> — the whole library, sortable by title, date added, year or rating, both ways.</sub></td>
     <td><img src="docs/screenshots/tv-series.jpg" alt="Series"><br>
       <sub><b>Series</b> — next episode to play, seasons with watched counts, episode stills.</sub></td>
   </tr>
@@ -57,16 +59,16 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/panel-overview.jpg" alt="Panoramica"><br>
-      <sub><b>Panoramica</b> — what's playing now, the library in numbers, scans, disk space, recently added.</sub></td>
+    <td width="50%"><img src="docs/screenshots/panel-overview.jpg" alt="Overview"><br>
+      <sub><b>Overview</b> — what's playing now, the library in numbers, scans, disk space, recently added.</sub></td>
     <td width="50%"><img src="docs/screenshots/panel-title.jpg" alt="A title in the library"><br>
-      <sub><b>Libreria</b> — every file and track of a title; fix a wrong match by searching TMDB.</sub></td>
+      <sub><b>Library</b> — every file and track of a title; fix a wrong match by searching TMDB.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/panel-folders.jpg" alt="Cartelle"><br>
-      <sub><b>Cartelle</b> — pick library folders from any shared folder on the NAS (read-only).</sub></td>
-    <td><img src="docs/screenshots/panel-connection.jpg" alt="Connessione"><br>
-      <sub><b>Connessione</b> — the same connection test from the browser, and the history of every test.</sub></td>
+    <td><img src="docs/screenshots/panel-folders.jpg" alt="Folders"><br>
+      <sub><b>Folders</b> — pick library folders from any shared folder on the NAS (read-only).</sub></td>
+    <td><img src="docs/screenshots/panel-connection.jpg" alt="Connection"><br>
+      <sub><b>Connection</b> — the same connection test from the browser, and the history of every test.</sub></td>
   </tr>
 </table>
 
@@ -86,17 +88,19 @@
   files (Windows-1252 files are converted to UTF-8 on the fly).
 - **Library:** scene-style and MakeMKV file names (`Heat_t00.mkv` in a `Heat/` folder), several versions
   of the same film (4K / 1080p, Theatrical / Director's Cut), season packs, `Extras/` folders ignored.
-- **Metadata from TMDB in Italian** (English fallback): posters, backdrops, plot, cast, director,
-  collections. Matching uses the file name, the folder name and the year; ambiguous titles prefer the
-  better-known film. Wrong matches can be pinned by hand (see below).
+- **Metadata from TMDB in Italian** (or English, French, German, Spanish; English fallback): posters,
+  backdrops, plot, cast, director, collections. Matching uses the file name, the folder name and the year;
+  ambiguous titles prefer the better-known film. Wrong matches can be pinned by hand (see below).
 - **Home:** Continua a guardare, Da vedere (watchlist), recently added, Criterion row, director rows.
   Also Film / Serie TV grids, Collezioni (Criterion, saga, director, genre, decade), custom lists, search.
 - **Playback:** resume, watched state (≥ 92 %), Up Next countdown for episodes, output refresh rate
   switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), subtitle delay (remembered per
   file), stats panel.
-- **Track rules:** original-language audio (from TMDB) in the best quality available, Italian subtitles
-  (Italian films: Italian audio + forced Italian subtitles only). Choices you make in the player are
-  remembered per title.
+- **Track rules:** original-language audio (from TMDB) in the best quality available, subtitles in the app's
+  language (Italian films with the app in Italian: Italian audio + forced Italian subtitles only; the same for
+  English). Choices you make in the player are remembered per title.
+- **Italian or English:** the TV app and the control panel each have their own language setting (see
+  [Language](#language--lingua)); TMDB metadata can be fetched in either.
 - **Look:** warm, quiet and simple — two themes to pick in Impostazioni (**Espresso** with terracotta,
   **Antracite & ambra**), switchable on the fly; top tabs; Fraunces for titles, Nunito for text.
 
@@ -251,9 +255,22 @@ the NAS disk reads. It ends with plain-language advice, compared against the hea
 The same test runs from a browser in the control panel (there, losses come from TCP retransmissions:
 browsers can't send UDP).
 
-**Impostazioni** (settings): theme, Dolby Vision P7 as Dolby Vision or as HDR10 base layer,
+**Impostazioni** (settings): language, theme, Dolby Vision P7 as Dolby Vision or as HDR10 base layer,
 refresh-rate matching on/off, stats on/off, subtitle size, skip back / forward length (5–60 s),
 change server (asks for a second press).
+
+### Language / Lingua
+
+Italian is the default everywhere; English is one setting away, separately for each part:
+
+- **TV app:** Impostazioni → Lingua → *English*. The whole app switches at once, including what the server
+  writes for it (home rows, seasons, connection-test advice, errors), and the automatic subtitle choice becomes
+  English subtitles (none for English-language films, apart from forced ones).
+- **Control panel:** Impostazioni → *Lingua del pannello* → *English*. Stored on the server, so every browser
+  sees the same language, login screen included.
+- **Metadata** (titles, plots, genres from TMDB): Impostazioni → *Lingua dei metadati* in the panel. Only titles
+  fetched again get the new language: after changing it the panel offers to refresh every title with a full
+  scan.
 
 ### Naming tips
 

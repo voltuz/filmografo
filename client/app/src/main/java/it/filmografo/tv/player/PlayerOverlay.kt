@@ -80,6 +80,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import it.filmografo.tv.data.Card
 import it.filmografo.tv.ui.CardShape
+import it.filmografo.tv.ui.Lang
 import it.filmografo.tv.ui.LoadingDots
 import it.filmografo.tv.ui.PillButton
 import it.filmografo.tv.ui.PillShape
@@ -130,9 +131,9 @@ class PlayerUi {
     var syncOnReset by mutableStateOf(false)
 }
 
-/** "+0,3 s", "−1,5 s", "0,0 s": Italian decimal comma, real minus sign. */
+/** "+0,3 s", "−1,5 s", "0,0 s" (or "+0.3 s"… in English): the app language's decimal mark, real minus sign. */
 fun formatSubDelay(ms: Long): String {
-    val v = "%.1f".format(java.util.Locale.ITALY, kotlin.math.abs(ms) / 1000.0)
+    val v = String.format(Lang.locale, "%.1f", kotlin.math.abs(ms) / 1000.0)
     return when { ms > 0 -> "+$v s"; ms < 0 -> "−$v s"; else -> "$v s" }
 }
 
@@ -186,7 +187,7 @@ private fun SyncBar(ui: PlayerUi) {
             .padding(horizontal = 26.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Ritardo sottotitoli", color = pal.muted, fontFamily = Sans, fontSize = 14.sp)
+        Text(Lang.s.subtitleDelay, color = pal.muted, fontFamily = Sans, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         // The value: highlighted (accent ring) when Left/Right adjust it.
         val onValue = !ui.syncOnReset
@@ -202,7 +203,7 @@ private fun SyncBar(ui: PlayerUi) {
             Text("▶", color = pal.text.copy(alpha = if (onValue) 0.8f else 0.3f), fontSize = 18.sp)
         }
         Text(
-            when { ms > 0 -> "sottotitoli dopo"; ms < 0 -> "sottotitoli prima"; else -> "nessun ritardo" },
+            when { ms > 0 -> Lang.s.subsLater; ms < 0 -> Lang.s.subsEarlier; else -> Lang.s.noDelay },
             color = pal.muted, fontFamily = Sans, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
         )
         Spacer(Modifier.height(14.dp))
@@ -216,10 +217,10 @@ private fun SyncBar(ui: PlayerUi) {
             val c = when { onReset -> pal.onAccent; ms == 0L -> pal.text.copy(alpha = 0.4f); else -> pal.text }
             Icon(Icons.Default.RestartAlt, null, tint = c, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Azzera", color = c, style = MaterialTheme.typography.labelLarge)
+            Text(Lang.s.reset, color = c, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(12.dp))
-        Text("◀ ▶ regola  ·  ▼ Azzera  ·  OK fatto", color = pal.muted, fontFamily = Sans, fontSize = 12.sp)
+        Text(Lang.s.syncHelp, color = pal.muted, fontFamily = Sans, fontSize = 12.sp)
     }
 }
 
@@ -268,12 +269,12 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
                 val back = it.filmografo.tv.Graph.prefs.skipBackS
                 val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
                 PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, icon = skipIcon(back, forward = false))
-                PillButton(if (ui.playing) "Pausa" else "Riproduci", { actions.touched(); actions.playPause() },
+                PillButton(if (ui.playing) Lang.s.pause else Lang.s.play, { actions.touched(); actions.playPause() },
                     Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true)
                 PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, icon = skipIcon(fwd, forward = true))
                 Spacer(Modifier.weight(1f))
                 PillButton("Audio", { actions.openSheet("audio") }, Modifier.focusRequester(audioFocus), Icons.Outlined.MusicNote)
-                PillButton("Sottotitoli", { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
+                PillButton(Lang.s.subtitles, { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
                 PillButton("Info", { actions.touched(); actions.toggleStats() }, icon = Icons.Outlined.Info, selected = ui.showStats)
             }
         }
@@ -389,7 +390,7 @@ private fun TrackSheet(ui: PlayerUi) {
         Modifier.fillMaxHeight().width(480.dp).background(pal.surface.copy(alpha = 0.97f), RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
             .padding(top = 44.dp),
     ) {
-        Text(if (ui.sheet == "audio") "Audio" else "Sottotitoli", style = MaterialTheme.typography.headlineMedium, color = pal.text,
+        Text(if (ui.sheet == "audio") "Audio" else Lang.s.subtitles, style = MaterialTheme.typography.headlineMedium, color = pal.text,
             modifier = Modifier.padding(horizontal = 28.dp))
         // The list clips its items: keep the margins inside it, so the focused row's glow isn't cut off.
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -447,13 +448,13 @@ private fun UpNextCard(next: Card, countdown: Int, actions: PlayerActions, modif
         AsyncImage(img(next.still ?: next.backdrop), null, contentScale = ContentScale.Crop,
             modifier = Modifier.width(250.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)))
         Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Prossimo episodio tra $countdown s", color = pal.accent, fontFamily = Sans, fontSize = 14.sp)
+            Text(Lang.s.nextEpisodeIn(countdown), color = pal.accent, fontFamily = Sans, fontSize = 14.sp)
             Text(next.title, color = pal.text, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(next.episodeCode, color = pal.muted, fontFamily = Sans, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Riproduci ora", actions::playNext, Modifier.focusRequester(focus), Icons.Default.PlayArrow, primary = true)
-                PillButton("Annulla", actions::cancelNext)
+                PillButton(Lang.s.playNow, actions::playNext, Modifier.focusRequester(focus), Icons.Default.PlayArrow, primary = true)
+                PillButton(Lang.s.cancel, actions::cancelNext)
             }
         }
     }

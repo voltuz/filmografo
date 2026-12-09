@@ -1,5 +1,6 @@
 // Control panel shell: login / first-time setup, sidebar, hash routing (#/cartelle, #/libreria/123 …).
 import { api, h, clear, icon, btn, toastError } from "./ui.js";
+import { t, setLang } from "./i18n.js";
 import * as overview from "./views/overview.js";
 import * as folders from "./views/folders.js";
 import * as scans from "./views/scans.js";
@@ -9,15 +10,16 @@ import * as network from "./views/network.js";
 import * as settings from "./views/settings.js";
 import * as maintenance from "./views/maintenance.js";
 
+// Paths are URLs and stay Italian; labels are looked up at render time (the language can change).
 const ROUTES = [
-  { path: "", label: "Panoramica", icon: "home", view: overview },
-  { path: "cartelle", label: "Cartelle", icon: "folder", view: folders },
-  { path: "scansioni", label: "Scansioni", icon: "scan", view: scans },
-  { path: "libreria", label: "Libreria", icon: "movie", view: library },
-  { path: "liste", label: "Liste", icon: "list", view: lists },
-  { path: "connessione", label: "Connessione", icon: "speed", view: network },
-  { path: "impostazioni", label: "Impostazioni", icon: "settings", view: settings },
-  { path: "manutenzione", label: "Manutenzione", icon: "tools", view: maintenance },
+  { path: "", key: "nav.overview", icon: "home", view: overview },
+  { path: "cartelle", key: "nav.folders", icon: "folder", view: folders },
+  { path: "scansioni", key: "nav.scans", icon: "scan", view: scans },
+  { path: "libreria", key: "nav.library", icon: "movie", view: library },
+  { path: "liste", key: "nav.lists", icon: "list", view: lists },
+  { path: "connessione", key: "nav.network", icon: "speed", view: network },
+  { path: "impostazioni", key: "nav.settings", icon: "settings", view: settings },
+  { path: "manutenzione", key: "nav.maintenance", icon: "tools", view: maintenance },
 ];
 
 const root = document.getElementById("app");
@@ -28,26 +30,28 @@ async function start() {
   try {
     s = await api("/api/admin/session");
   } catch (e) {
-    clear(root, h("div", { class: "login" }, h("h2", {}, "Server non raggiungibile"), h("p", {}, e.message),
-      btn("Riprova", start, { kind: "primary" })));
+    clear(root, h("div", { class: "login" }, h("h2", {}, t("api.unreachable")), h("p", {}, e.message),
+      btn(t("login.retry"), start, { kind: "primary" })));
     root.className = "boot";
     return;
   }
   version = s.version;
+  setLang(s.panel_language || "it");
+  document.title = t("login.docTitle");
   if (s.logged_in) shell();
   else loginScreen(s.setup);
 }
 
 function loginScreen(setup) {
   root.className = "boot";
-  const pw = h("input", { type: "password", autocomplete: setup ? "new-password" : "current-password", placeholder: "Password" });
-  const pw2 = setup ? h("input", { type: "password", autocomplete: "new-password", placeholder: "Ripeti la password" }) : null;
+  const pw = h("input", { type: "password", autocomplete: setup ? "new-password" : "current-password", placeholder: t("login.password") });
+  const pw2 = setup ? h("input", { type: "password", autocomplete: "new-password", placeholder: t("login.repeat") }) : null;
   const err = h("p", { style: { color: "var(--bad)", display: "none" } });
   const submit = async (e) => {
     e.preventDefault();
     err.style.display = "none";
     try {
-      if (setup && pw.value !== pw2.value) throw new Error("Le due password non coincidono");
+      if (setup && pw.value !== pw2.value) throw new Error(t("login.mismatch"));
       await api(setup ? "/api/admin/setup" : "/api/admin/login", { method: "POST", body: { password: pw.value } });
       shell();
     } catch (ex) {
@@ -57,26 +61,24 @@ function loginScreen(setup) {
   };
   clear(root, h("form", { class: "login", onsubmit: submit },
     h("div", { class: "boot-mark" }, h("img", { src: "/static/icon.svg", alt: "" }), h("span", {}, "Filmografo")),
-    h("h2", {}, setup ? "Benvenuto" : "Pannello di controllo"),
-    h("p", {}, setup
-      ? "Scegli una password per il pannello. Servirà a chi apre questo indirizzo dalla rete di casa."
-      : "Inserisci la password del pannello."),
+    h("h2", {}, setup ? t("login.welcome") : t("login.title")),
+    h("p", {}, setup ? t("login.setupText") : t("login.text")),
     pw, pw2, err,
-    h("button", { class: "btn primary", type: "submit" }, setup ? "Imposta password ed entra" : "Entra")));
+    h("button", { class: "btn primary", type: "submit" }, setup ? t("login.setupSubmit") : t("login.submit"))));
   setTimeout(() => pw.focus(), 30);
 }
 
 function shell() {
   root.className = "shell";
-  nav = h("nav", {}, ROUTES.map((r) => h("a", { href: `#/${r.path}`, "data-path": r.path }, icon(r.icon), h("span", {}, r.label))));
+  nav = h("nav", {}, ROUTES.map((r) => h("a", { href: `#/${r.path}`, "data-path": r.path }, icon(r.icon), h("span", {}, t(r.key)))));
   main = h("main");
   clear(root,
     h("aside", { class: "side" },
       h("div", { class: "brand" }, h("img", { src: "/static/icon.svg", alt: "" }), h("span", {}, "Filmografo")),
       nav,
       h("div", { class: "foot" },
-        h("span", {}, `Server ${version}`),
-        btn("Esci", logout, { kind: "ghost", small: true, iconName: "logout" }))),
+        h("span", {}, t("shell.server", { version })),
+        btn(t("shell.logout"), logout, { kind: "ghost", small: true, iconName: "logout" }))),
     main);
   route();
 }
@@ -97,7 +99,7 @@ function route() {
   cleanup = null;
   clear(main);
   window.scrollTo(0, 0);
-  document.title = `${r.label} · Filmografo`;
+  document.title = `${t(r.key)} · Filmografo`;
   try {
     cleanup = r.view.render(main, rest.map(decodeURIComponent), params) || null;
   } catch (e) {
@@ -107,5 +109,7 @@ function route() {
 }
 
 window.addEventListener("hashchange", route);
+// Settings changed the panel language: rebuild the sidebar and the current view.
+window.addEventListener("fg:lang", () => { if (main) shell(); });
 window.addEventListener("fg:logout", () => { if (main) { main = null; cleanup?.(); loginScreen(false); } });
 start();

@@ -30,7 +30,8 @@ def _movies(c):
 def test_setup_login_logout_and_rate_limit(panel):
     c = _no_token(panel)
     assert c.get("/api/admin/overview").json()["detail"] == "setup"
-    assert c.get("/api/admin/session").json() == {"setup": True, "logged_in": False, "version": c.get("/api/ping").json()["version"]}
+    assert c.get("/api/admin/session").json() == {"setup": True, "logged_in": False, "version": c.get("/api/ping").json()["version"],
+                                                 "panel_language": "it"}
 
     assert c.post("/api/admin/setup", json={"password": "abc"}).status_code == 400  # too short
     assert c.post("/api/admin/setup", json={"password": "segreta1"}).status_code == 200

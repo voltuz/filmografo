@@ -43,7 +43,7 @@ fun HomeScreen(nav: Nav) {
             val refresh = remember { FocusRequester() }
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("La libreria è vuota. Il server sta ancora scansionando?", color = pal.muted,
+                Text(Lang.s.emptyLibrary, color = pal.muted,
                     style = MaterialTheme.typography.bodyLarge)
                 RefreshButton(Modifier.focusRequester(refresh))
             }
@@ -100,8 +100,8 @@ private fun Hero(card: Card?, modifier: Modifier = Modifier) {
                 card.year?.toString(),
                 formatRuntime(card.runtimeMin).takeIf { !card.isEpisode },
                 card.genres.joinToString(", ").ifEmpty { null },
-                card.episodeCount?.let { "$it episodi" },
-                if (card.progress > 0f && card.positionMs > 0) "ripreso a ${formatTime(card.positionMs)}" else null,
+                card.episodeCount?.let { Lang.s.episodes(it) },
+                if (card.progress > 0f && card.positionMs > 0) Lang.s.resumedAt(formatTime(card.positionMs)) else null,
             ),
             Modifier.padding(top = 8.dp),
         )

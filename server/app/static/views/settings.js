@@ -1,14 +1,17 @@
-// Impostazioni: TMDB, language, scan interval, the Shield's token, panel password.
-import { api, h, clear, card, pageHead, btn, actionBtn, confirmDialog, toast, toastError } from "../ui.js";
-import { INTERVALS } from "./scans.js";
+// Impostazioni: TMDB, metadata and panel language, scan interval, the Shield's token, panel password.
+import { api, h, clear, card, pageHead, btn, actionBtn, confirmDialog, toast, toastError, t } from "../ui.js";
+import { lang, setLang } from "../i18n.js";
+import { intervalOptions, startScan } from "./scans.js";
+
+const PANEL_LANGUAGES = [["it", "Italiano"], ["en", "English"]];
 
 export function render(main) {
   const body = h("div", { class: "stack" }, h("div", { class: "empty" }, h("span", { class: "spin" })));
-  main.append(pageHead("Impostazioni", "Le modifiche valgono subito, senza riavviare il server."), body);
+  main.append(pageHead(t("nav.settings"), t("settings.subtitle")), body);
   api("/api/admin/settings").then((s) => draw(body, s)).catch(toastError);
 }
 
-const save = async (patch, msg = "Salvato") => {
+const save = async (patch, msg = t("common.saved")) => {
   const s = await api("/api/admin/settings", { method: "PUT", body: patch });
   toast(msg);
   return s;
@@ -16,8 +19,11 @@ const save = async (patch, msg = "Salvato") => {
 
 function draw(el, s) {
   // ---------- metadata
-  const token = h("input", { type: "password", autocomplete: "off", placeholder: s.tmdb_token_set ? `•••••••••••• ${s.tmdb_token_hint}` : "Incolla il token qui" });
-  const lang = h("select", {}, Object.entries(s.languages).map(([k, label]) => h("option", { value: k, selected: k === s.language }, label)));
+  const token = h("input", { type: "password", autocomplete: "off", placeholder: s.tmdb_token_set ? `•••••••••••• ${s.tmdb_token_hint}` : t("settings.tokenPlaceholder") });
+  const metaLang = h("select", {}, Object.entries(s.languages).map(([k, label]) => h("option", { value: k, selected: k === s.language }, label)));
+  let savedMetaLang = s.language;
+  const panelLang = h("select", { onchange: () => changePanelLang(panelLang) },
+    PANEL_LANGUAGES.map(([k, label]) => h("option", { value: k, selected: k === (s.panel_language || lang()) }, label)));
   const tmdbStatus = h("span", { class: "small" });
   const showStatus = (r) => {
     tmdbStatus.textContent = r.message;
@@ -25,7 +31,7 @@ function draw(el, s) {
   };
 
   // ---------- scans
-  const interval = h("select", {}, (INTERVALS.some(([m]) => m === s.scan_minutes) ? INTERVALS : [...INTERVALS, [s.scan_minutes, `Ogni ${s.scan_minutes} minuti`]])
+  const interval = h("select", {}, intervalOptions(s.scan_minutes)
     .map(([m, label]) => h("option", { value: m, selected: m === s.scan_minutes }, label)));
 
   // ---------- app token
@@ -34,70 +40,100 @@ function draw(el, s) {
     spellcheck: "false", style: { webkitTextSecurity: "disc" } });
   const setMasked = (masked) => {
     appToken.style.webkitTextSecurity = masked ? "disc" : "none";
-    showTok.lastChild.textContent = masked ? "Mostra" : "Nascondi";
+    showTok.lastChild.textContent = masked ? t("common.show") : t("common.hide");
   };
-  const showTok = btn("Mostra", () => setMasked(appToken.style.webkitTextSecurity === "none"), { small: true });
+  const showTok = btn(t("common.show"), () => setMasked(appToken.style.webkitTextSecurity === "none"), { small: true });
 
   // ---------- password
-  const cur = h("input", { type: "password", autocomplete: "current-password", placeholder: "Password attuale" });
-  const nw = h("input", { type: "password", autocomplete: "new-password", placeholder: "Nuova password (almeno 6 caratteri)" });
-  const nw2 = h("input", { type: "password", autocomplete: "new-password", placeholder: "Ripeti la nuova password" });
+  const cur = h("input", { type: "password", autocomplete: "current-password", placeholder: t("settings.currentPassword") });
+  const nw = h("input", { type: "password", autocomplete: "new-password", placeholder: t("settings.newPassword") });
+  const nw2 = h("input", { type: "password", autocomplete: "new-password", placeholder: t("settings.repeatNew") });
 
   clear(el,
-    card("Metadati", "Titoli, trame, locandine e cast arrivano da TMDB (themoviedb.org).", null,
+    card(t("settings.metadata"), t("settings.metadataSub"), null,
       h("div", { class: "form" },
-        h("label", { class: "field" }, "Token TMDB",
-          h("small", {}, "Il “Token di accesso in lettura alle API” da themoviedb.org → Impostazioni → API."),
+        h("label", { class: "field" }, t("settings.tmdbToken"),
+          h("small", {}, t("settings.tmdbTokenHelp")),
           token),
         h("div", { class: "row" },
-          actionBtn("Prova", async () => showStatus(await api("/api/admin/tmdb/test", { method: "POST", body: { token: token.value || null } }))),
-          actionBtn("Salva token", async () => {
-            if (!token.value.trim()) throw new Error("Incolla prima il token");
-            await save({ tmdb_token: token.value.trim() }, "Token TMDB salvato");
+          actionBtn(t("settings.test"), async () => showStatus(await api("/api/admin/tmdb/test", { method: "POST", body: { token: token.value || null } }))),
+          actionBtn(t("settings.saveToken"), async () => {
+            if (!token.value.trim()) throw new Error(t("settings.pasteFirst"));
+            await save({ tmdb_token: token.value.trim() }, t("settings.tokenSaved"));
             token.value = "";
             showStatus(await api("/api/admin/tmdb/test", { method: "POST", body: {} }));
           }, { kind: "primary" }),
           tmdbStatus),
-        h("label", { class: "field" }, "Lingua dei metadati",
-          h("small", {}, "Vale per i titoli nuovi o aggiornati; quando una trama manca si usa l'inglese."), lang),
-        h("div", {}, actionBtn("Salva lingua", () => save({ language: lang.value }, "Lingua salvata"), { kind: "primary" })))),
+        h("label", { class: "field" }, t("settings.metadataLanguage"),
+          h("small", {}, t("settings.metadataLanguageHelp")), metaLang),
+        h("div", {}, actionBtn(t("settings.saveLanguage"), async () => {
+          const value = metaLang.value;
+          await save({ language: value }, t("settings.languageSaved"));
+          if (value === savedMetaLang) return;
+          savedMetaLang = value;
+          offerFullScan();
+        }, { kind: "primary" })),
+        h("label", { class: "field" }, t("settings.panelLanguage"),
+          h("small", {}, t("settings.panelLanguageHelp")), panelLang))),
 
-    card("Scansione automatica", "Quanto spesso cercare file nuovi nelle cartelle.", null,
+    card(t("scans.auto"), t("settings.scanSub"), null,
       h("div", { class: "form" }, interval,
-        h("div", {}, actionBtn("Salva", () => save({ scan_minutes: Number(interval.value) }, "Intervallo salvato"), { kind: "primary" })))),
+        h("div", {}, actionBtn(t("common.save"), () => save({ scan_minutes: Number(interval.value) }, t("interval.saved")), { kind: "primary" })))),
 
-    card("Accesso del Shield", "Il codice segreto che l'app sul Shield invia al server.", null,
+    card(t("settings.shield"), t("settings.shieldSub"), null,
       h("div", { class: "form" },
         h("div", { class: "row", style: { flexWrap: "nowrap" } }, appToken, showTok,
-          btn("", async () => { await navigator.clipboard.writeText(appToken.value); toast("Token copiato"); },
-            { small: true, iconName: "copy", title: "Copia" })),
-        h("p", { class: "muted small", style: { margin: 0 } },
-          "Se lo rigeneri, il Shield smette di funzionare finché non lo reinserisci (Impostazioni → Cambia server sul Shield, " +
-          "oppure deploy/install-shield.sh dal PC)."),
-        h("div", {}, actionBtn("Rigenera token", async () => {
-          if (!await confirmDialog("Rigenerare il token?",
-            "Il Shield verrà scollegato finché non inserisci il nuovo token. Fallo solo se pensi che il token sia finito in mani sbagliate.",
-            { ok: "Rigenera", danger: true })) return;
+          btn("", async () => { await navigator.clipboard.writeText(appToken.value); toast(t("settings.tokenCopied")); },
+            { small: true, iconName: "copy", title: t("settings.copy") })),
+        h("p", { class: "muted small", style: { margin: 0 } }, t("settings.regenHelp")),
+        h("div", {}, actionBtn(t("settings.regen"), async () => {
+          if (!await confirmDialog(t("settings.regenTitle"), t("settings.regenText"),
+            { ok: t("settings.regenOk"), danger: true })) return;
           const r = await api("/api/admin/token/regenerate", { method: "POST" });
           appToken.value = r.app_token;
           setMasked(false);
-          toast("Nuovo token creato: inseriscilo nel Shield");
+          toast(t("settings.regenDone"));
         }, { kind: "danger" })))),
 
-    card("Password del pannello", "Cambiandola, gli altri browser collegati devono rientrare.", null,
+    card(t("settings.password"), t("settings.passwordSub"), null,
       h("form", { class: "form", onsubmit: (e) => e.preventDefault() }, cur, nw, nw2,
-        h("div", {}, actionBtn("Cambia password", async () => {
-          if (nw.value !== nw2.value) throw new Error("Le due password nuove non coincidono");
+        h("div", {}, actionBtn(t("settings.changePassword"), async () => {
+          if (nw.value !== nw2.value) throw new Error(t("settings.newMismatch"));
           await api("/api/admin/password", { method: "POST", body: { current: cur.value, new: nw.value } });
           cur.value = nw.value = nw2.value = "";
-          toast("Password cambiata");
+          toast(t("settings.passwordChanged"));
         }, { kind: "primary" })))),
 
-    card("Informazioni", null, null, h("dl", { class: "kv" },
-      h("dt", {}, "Versione"), h("dd", {}, s.version),
-      h("dt", {}, "Volume NAS"), h("dd", {}, `${s.browse_root} (sola lettura)`),
+    card(t("settings.info"), null, null, h("dl", { class: "kv" },
+      h("dt", {}, t("settings.version")), h("dd", {}, s.version),
+      h("dt", {}, t("settings.volume")), h("dd", {}, t("settings.readOnly", { path: s.browse_root })),
       // Required by TMDB's API terms of use.
-      h("dt", {}, "Metadati"), h("dd", {}, "Titoli, trame e immagini da ",
-        h("a", { href: "https://www.themoviedb.org/", target: "_blank", rel: "noopener" }, "TMDB"),
-        ". Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB."))));
+      h("dt", {}, t("settings.metadata")), h("dd", {}, tmdbCredit()))));
+}
+
+/** The TMDB credit sentence with the "TMDB" link where the translation puts {tmdb}. */
+function tmdbCredit() {
+  const [before, after = ""] = t("settings.tmdbCredit").split("{tmdb}");
+  return [before, h("a", { href: "https://www.themoviedb.org/", target: "_blank", rel: "noopener" }, "TMDB"), after];
+}
+
+/** Only titles fetched again get the new metadata language: offer a full scan, which refreshes every title. */
+async function offerFullScan() {
+  if (!await confirmDialog(t("settings.refreshAllTitle"), t("settings.refreshAllText"), { ok: t("settings.refreshAllOk") })) return;
+  try { await startScan(true); } catch (e) { toastError(e); }
+}
+
+/** Saves the panel language, then redraws the whole panel (sidebar + this page) in it. */
+async function changePanelLang(select) {
+  const prev = lang();
+  setLang(select.value);
+  try {
+    await save({ panel_language: select.value }, t("settings.panelLanguageSaved"));
+  } catch (e) {
+    setLang(prev);
+    select.value = prev;
+    toastError(e);
+    return;
+  }
+  window.dispatchEvent(new CustomEvent("fg:lang"));
 }

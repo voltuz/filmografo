@@ -50,7 +50,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private val Warn = Color(0xFFE3B35C)
 private val Bad = Color(0xFFE8826E)
@@ -67,8 +66,8 @@ private fun levelIcon(level: String) = when (level) {
 
 private fun num(x: Double?) = when {
     x == null -> "—"
-    x >= 10 -> "%.0f".format(x)
-    else -> "%.1f".format(x)
+    x >= 10 -> String.format(Lang.locale, "%.0f", x)
+    else -> String.format(Lang.locale, "%.1f", x)
 }
 
 /** Impostazioni → Test della connessione: speed, latency, packet loss and what they mean for playback. */
@@ -93,13 +92,13 @@ fun SpeedTestScreen() {
         error = null
         job = scope.launch {
             try {
-                progress = SpeedTest.Progress(0, "Mi collego al server…")
+                progress = SpeedTest.Progress(0, Lang.s.stepConnecting)
                 report = SpeedTest(context).run { progress = it }
                 previous = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = "Test non riuscito: ${e.message ?: e.javaClass.simpleName}"
+                error = Lang.s.testFailed(e.message ?: e.javaClass.simpleName)
             } finally {
                 progress = null
             }
@@ -113,11 +112,11 @@ fun SpeedTestScreen() {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Test della connessione", style = MaterialTheme.typography.headlineLarge, color = pal.text)
-                    Text("Velocità, latenza e pacchetti persi tra questo Shield e il NAS", color = pal.muted,
+                    Text(Lang.s.connectionTest, style = MaterialTheme.typography.headlineLarge, color = pal.text)
+                    Text(Lang.s.speedTestSubtitle, color = pal.muted,
                         style = MaterialTheme.typography.bodyLarge)
                 }
-                PillButton(if (report == null) "Avvia il test" else "Ripeti il test", { start() },
+                PillButton(if (report == null) Lang.s.startTest else Lang.s.repeatTest, { start() },
                     Modifier.focusRequester(startFocus), Icons.Outlined.NetworkCheck, primary = true)
             }
 
@@ -125,7 +124,7 @@ fun SpeedTestScreen() {
             when {
                 p != null -> Running(p)
                 error != null -> Text(error!!, color = Bad, style = MaterialTheme.typography.bodyLarge)
-                report == null -> Text("Dura circa 25 secondi. Mentre è in corso, meglio non guardare altro sulla stessa rete.",
+                report == null -> Text(Lang.s.speedTestIntro,
                     color = pal.muted, style = MaterialTheme.typography.bodyLarge)
             }
             val r = report
@@ -142,7 +141,7 @@ private fun Running(p: SpeedTest.Progress) {
             LoadingDots()
             Spacer(Modifier.width(16.dp))
             Text(p.label, color = pal.text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text("Passo ${maxOf(p.step, 1)} di ${SpeedTest.STEPS}", color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+            Text(Lang.s.stepOf(maxOf(p.step, 1), SpeedTest.STEPS), color = pal.muted, style = MaterialTheme.typography.bodyMedium)
         }
         Box(Modifier.fillMaxWidth().height(8.dp).clip(PillShape).background(pal.bg)) {
             Box(Modifier.fillMaxWidth(p.step / SpeedTest.STEPS.toFloat()).fillMaxHeight().clip(PillShape).background(pal.accent))
@@ -166,32 +165,33 @@ private fun Result(r: SpeedReport, previous: Boolean) {
         Column(Modifier.weight(1f)) {
             Text(r.verdict.title, color = pal.text, style = MaterialTheme.typography.headlineSmall)
             if (previous && r.time > 0) {
-                val whenText = SimpleDateFormat("d MMMM, HH:mm", Locale.ITALIAN).format(Date((r.time * 1000).toLong()))
-                Text("Ultimo test, $whenText", color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+                val whenText = SimpleDateFormat(Lang.s.lastTestDatePattern, Lang.locale).format(Date((r.time * 1000).toLong()))
+                Text(Lang.s.lastTest(whenText), color = pal.muted, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
 
     // Numbers
-    val loss = r.lossPct?.let { idle -> "${num(idle)}%" + (r.lossLoadedPct?.let { " · ${num(it)}% sotto carico" } ?: "") }
-        ?: r.retransPct?.let { "${num(it)}% ritrasmesso" } ?: "—"
+    val s = Lang.s
+    val loss = r.lossPct?.let { idle -> "${num(idle)}%" + (r.lossLoadedPct?.let { " · ${num(it)}% ${s.underLoad}" } ?: "") }
+        ?: r.retransPct?.let { "${num(it)}% ${s.retransmitted}" } ?: "—"
     val net = r.network
     val netText = when (net?.type) {
-        "ethernet" -> "Cavo"
-        "wifi" -> listOfNotNull("Wi-Fi", net.freqMhz?.let { if (it >= 5925) "6 GHz" else if (it >= 4900) "5 GHz" else "2,4 GHz" },
+        "ethernet" -> s.cable
+        "wifi" -> listOfNotNull("Wi-Fi", net.freqMhz?.let { if (it >= 5925) "6 GHz" else if (it >= 4900) "5 GHz" else s.ghz24 },
             net.rssi?.let { "$it dBm" }).joinToString(" · ")
         else -> "—"
     }
     val metrics = listOf(
-        Triple("Download", num(r.downloadMbps), "Mb/s"),
-        Triple("Secondo più lento", num(r.downloadWorstMbps), "Mb/s"),
-        Triple("Upload", num(r.uploadMbps), "Mb/s"),
-        Triple("Latenza", num(r.latency?.avg), "ms"),
-        Triple("Variazione (jitter)", num(r.latency?.jitter), "ms"),
-        Triple("Latenza sotto carico", num(r.loadedLatency?.avg), "ms"),
-        Triple("Pacchetti persi", loss, ""),
-        Triple("Disco del NAS", num(r.disk?.mbps), "Mb/s"),
-        Triple("Rete", netText, net?.linkMbps?.let { "collegamento $it Mb/s" } ?: ""),
+        Triple(s.metricDownload, num(r.downloadMbps), "Mb/s"),
+        Triple(s.metricSlowest, num(r.downloadWorstMbps), "Mb/s"),
+        Triple(s.metricUpload, num(r.uploadMbps), "Mb/s"),
+        Triple(s.metricLatency, num(r.latency?.avg), "ms"),
+        Triple(s.metricJitter, num(r.latency?.jitter), "ms"),
+        Triple(s.metricLoadedLatency, num(r.loadedLatency?.avg), "ms"),
+        Triple(s.metricLoss, loss, ""),
+        Triple(s.metricDisk, num(r.disk?.mbps), "Mb/s"),
+        Triple(s.metricNetwork, netText, net?.linkMbps?.let { s.linkSpeed(it) } ?: ""),
     )
     metrics.chunked(3).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -200,7 +200,7 @@ private fun Result(r: SpeedReport, previous: Boolean) {
     }
 
     // What it means
-    Text("Cosa significa", style = MaterialTheme.typography.titleLarge, color = pal.text, modifier = Modifier.padding(top = 6.dp))
+    Text(s.whatItMeans, style = MaterialTheme.typography.titleLarge, color = pal.text, modifier = Modifier.padding(top = 6.dp))
     r.findings.forEach { FindingRow(it) }
 }
 

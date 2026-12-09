@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from .config import settings
+from .i18n import t
 from .naming import normalize
 
 log = logging.getLogger("filmografo.tmdb")
@@ -21,6 +22,9 @@ class TMDB:
     def __init__(self, token: str, language: str = "it-IT"):
         self.language = language
         self.fallback = "en-US"
+        # Posters with text in the metadata language first, then English, then textless.
+        self.lang2 = language.split("-")[0]
+        self.image_langs = list(dict.fromkeys([self.lang2, "en"]))
         self.enabled = bool(token)
         self._client = httpx.Client(
             base_url=API, timeout=20,
@@ -111,16 +115,16 @@ class TMDB:
 
     def test(self) -> tuple[bool, str]:
         if not self.enabled:
-            return False, "nessun token impostato"
+            return False, t("nessun token impostato")
         try:
             r = self._client.get("/configuration")
         except httpx.HTTPError as e:
-            return False, f"TMDB non raggiungibile: {e}"
+            return False, t("TMDB non raggiungibile: {error}", error=e)
         if r.status_code == 401:
-            return False, "token non valido"
+            return False, t("token non valido")
         if r.status_code != 200:
-            return False, f"risposta inattesa ({r.status_code})"
-        return True, "connessione riuscita"
+            return False, t("risposta inattesa ({status})", status=r.status_code)
+        return True, t("connessione riuscita")
 
     def _results(self, path: str, title: str, **extra) -> list[dict]:
         if not title:
@@ -131,7 +135,7 @@ class TMDB:
     # ---------- details ----------
     def movie(self, tmdb_id: int) -> dict | None:
         d = self._get(f"/movie/{tmdb_id}", language=self.language, append_to_response="credits,images",
-                      include_image_language="it,en,null")
+                      include_image_language=",".join(self.image_langs + ["null"]))
         if not d:
             return None
         en = None
@@ -146,8 +150,8 @@ class TMDB:
             "year": _year(d.get("release_date")),
             "overview": d.get("overview") or (en or {}).get("overview"),
             "tagline": d.get("tagline") or None,
-            "poster": _best_image(d, "posters") or d.get("poster_path") or (en or {}).get("poster_path"),
-            "backdrop": _best_image(d, "backdrops", textless=True) or d.get("backdrop_path"),
+            "poster": _best_image(d, "posters", self.image_langs) or d.get("poster_path") or (en or {}).get("poster_path"),
+            "backdrop": _best_image(d, "backdrops", self.image_langs, textless=True) or d.get("backdrop_path"),
             "genres": [g["name"] for g in d.get("genres", [])],
             "directors": [c["name"] for c in crew if c.get("job") == "Director"],
             "cast": _cast(d),
@@ -158,7 +162,7 @@ class TMDB:
 
     def show(self, tmdb_id: int) -> dict | None:
         d = self._get(f"/tv/{tmdb_id}", language=self.language, append_to_response="credits,images",
-                      include_image_language="it,en,null")
+                      include_image_language=",".join(self.image_langs + ["null"]))
         if not d:
             return None
         en = None
@@ -172,8 +176,8 @@ class TMDB:
             "year": _year(d.get("first_air_date")),
             "overview": d.get("overview") or (en or {}).get("overview"),
             "tagline": d.get("tagline") or None,
-            "poster": _best_image(d, "posters") or d.get("poster_path"),
-            "backdrop": _best_image(d, "backdrops", textless=True) or d.get("backdrop_path"),
+            "poster": _best_image(d, "posters", self.image_langs) or d.get("poster_path"),
+            "backdrop": _best_image(d, "backdrops", self.image_langs, textless=True) or d.get("backdrop_path"),
             "genres": [g["name"] for g in d.get("genres", [])],
             "directors": [c["name"] for c in d.get("created_by", [])],
             "cast": _cast(d),
@@ -224,11 +228,11 @@ def _year_ok(r: dict, year: int | None, date_key: str, strict: bool) -> bool:
     return y is not None and abs(y - year) <= 1 if strict else True
 
 
-def _best_image(d: dict, kind: str, textless: bool = False) -> str | None:
+def _best_image(d: dict, kind: str, langs: list[str], textless: bool = False) -> str | None:
     imgs = (d.get("images") or {}).get(kind) or []
     if not imgs:
         return None
-    pref = [None, "it", "en"] if textless else ["it", "en", None]
+    pref = [None, *langs] if textless else [*langs, None]
 
     def score(i: dict) -> tuple:
         lang = i.get("iso_639_1")

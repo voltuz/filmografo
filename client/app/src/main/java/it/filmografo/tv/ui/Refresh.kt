@@ -56,16 +56,19 @@ object LibraryRefresh {
     var generation by mutableIntStateOf(0)
         private set
 
+    /** Reload the library screens without a scan (the app's language changed: the server's text changes with it). */
+    fun reload() { generation++ }
+
     fun start() {
         if (running) return
         running = true
         hideJob?.cancel()
-        notice = Notice("Cerco nuovi contenuti…", busy = true)
+        notice = Notice(Lang.s.lookingForNew, busy = true)
         scope.launch {
             notice = try {
                 summary(awaitScan())
             } catch (e: Exception) {
-                Notice("Aggiornamento non riuscito", e.message, failed = true)
+                Notice(Lang.s.refreshFailed, e.message, failed = true)
             }
             running = false
             generation++
@@ -89,23 +92,20 @@ object LibraryRefresh {
     }
 
     private fun summary(s: ScanStatus): Notice {
+        val t = Lang.s
         val parts = listOfNotNull(
-            count(s.newMovies, "nuovo film", "nuovi film"),
-            count(s.newShows, "nuova serie", "nuove serie"),
-            count(s.newEpisodes, "nuovo episodio", "nuovi episodi"),
+            s.newMovies.takeIf { it > 0 }?.let(t::newMovies),
+            s.newShows.takeIf { it > 0 }?.let(t::newShows),
+            s.newEpisodes.takeIf { it > 0 }?.let(t::newEpisodes),
         )
-        return if (parts.isEmpty()) Notice("Libreria aggiornata", "Nessun nuovo contenuto")
-        else Notice("Libreria aggiornata", parts.joinToString("  ·  "))
-    }
-
-    private fun count(n: Int, one: String, many: String) = when (n) {
-        0 -> null; 1 -> "1 $one"; else -> "$n $many"
+        return if (parts.isEmpty()) Notice(t.libraryUpdated, t.nothingNew)
+        else Notice(t.libraryUpdated, parts.joinToString("  ·  "))
     }
 }
 
 @Composable
 fun RefreshButton(modifier: Modifier = Modifier) {
-    PillButton(if (LibraryRefresh.running) "Aggiorno…" else "Aggiorna", { LibraryRefresh.start() }, modifier,
+    PillButton(if (LibraryRefresh.running) Lang.s.refreshing else Lang.s.refresh, { LibraryRefresh.start() }, modifier,
         Icons.Outlined.Refresh)
 }
 

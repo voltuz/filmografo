@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import it.filmografo.tv.Graph
+import it.filmografo.tv.ui.Lang
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -49,7 +50,7 @@ class SpeedTest(private val context: Context) {
         val key = start.key.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val udpPort = start.udpPort
 
-        onProgress(Progress(1, "Misuro latenza e pacchetti persi…"))
+        onProgress(Progress(1, Lang.s.stepLatency))
         val udpIdle = udpPort?.let { runCatching { udpProbe(host, it, key, count = 150) }.getOrNull() }
         val pings = mutableListOf<Double>()
         var pingFailed = 0
@@ -60,7 +61,7 @@ class SpeedTest(private val context: Context) {
                 .onFailure { pingFailed++ }
         }
 
-        onProgress(Progress(2, "Misuro la velocità di download…"))
+        onProgress(Progress(2, Lang.s.stepDownload))
         val stop = AtomicBoolean(false)
         val loaded = udpPort?.let { p -> async(Dispatchers.IO) { runCatching { udpProbe(host, p, key, 4000, stop) }.getOrNull() } }
         val bins = ArrayList<Long>()
@@ -77,7 +78,7 @@ class SpeedTest(private val context: Context) {
                     lastReport = now
                     val recent = bins.subList(maxOf(0, i - 4), i).sum()  // last full second (or less)
                     val span = minOf(i, 4) * BIN_MS / 1000.0
-                    onProgress(Progress(2, "Misuro la velocità di download…", recent * 8 / span / 1e6))
+                    onProgress(Progress(2, Lang.s.stepDownload, recent * 8 / span / 1e6))
                 }
             }
         } finally {
@@ -85,13 +86,13 @@ class SpeedTest(private val context: Context) {
         }
         val udpLoaded = loaded?.await()
 
-        onProgress(Progress(3, "Misuro la velocità di upload…"))
+        onProgress(Progress(3, Lang.s.stepUpload))
         val up = runCatching { api.speedUpload(start.id, UPLOAD_S) }.getOrNull()
 
-        onProgress(Progress(4, "Misuro la lettura dal disco del NAS…"))
+        onProgress(Progress(4, Lang.s.stepDisk))
         runCatching { api.speedDisk(start.id) }
 
-        onProgress(Progress(5, "Preparo il risultato…"))
+        onProgress(Progress(5, Lang.s.stepResult))
         api.speedFinish(start.id, SpeedFinish(
             network = network, pingMs = pings, pingFailed = pingFailed, udpIdle = udpIdle, udpLoaded = udpLoaded,
             downloadBins = bins, binMs = BIN_MS, uploadBytes = up?.bytes ?: 0, uploadSeconds = up?.seconds ?: 0.0,
