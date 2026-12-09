@@ -107,6 +107,10 @@ Folders are mounted **read-only**. The server never writes to your library.
 
 ## 2. Build the Shield app
 
+A ready-made APK is attached to each [release](../../releases). Download `filmografo.apk` and skip to
+step 3 (`APK=path/to/filmografo.apk bash deploy/install-shield.sh SHIELD_IP`). Build it yourself only if
+you change the app.
+
 ### Toolchain (one time, no Android Studio needed)
 
 1. JDK 21: unzip [Temurin 21](https://adoptium.net/) to e.g. `C:\Android\jdk-21…`
