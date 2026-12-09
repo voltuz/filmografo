@@ -68,15 +68,15 @@ def home():
 
 
 @app.get("/api/movies", dependencies=[api])
-def movies(sort: str = "title"):
+def movies(sort: str = "title", reverse: bool = False):
     with db.connect() as con:
-        return library.movies(con, sort)
+        return library.movies(con, sort, reverse)
 
 
 @app.get("/api/shows", dependencies=[api])
-def shows(sort: str = "title"):
+def shows(sort: str = "title", reverse: bool = False):
     with db.connect() as con:
-        return library.shows(con, sort)
+        return library.shows(con, sort, reverse)
 
 
 @app.get("/api/items/{item_id}", dependencies=[api])
@@ -255,14 +255,20 @@ def list_remove(list_id: int, item_id: int):
 # ------------------------------------------------------------------ admin
 @app.post("/api/scan", dependencies=[api])
 def scan(full: bool = False):
+    s = scanner.status
+    # A scan already under way covers this request; otherwise the next one does. Clients wait until
+    # GET /api/scan reports this scan_id finished, then read its new_* counts.
+    scan_id = s.scan_id if s.running else s.scan_id + 1
     threading.Thread(target=scanner.scan, kwargs={"full": full}, daemon=True).start()
-    return {"started": True}
+    return {"started": True, "scan_id": scan_id}
 
 
 @app.get("/api/scan", dependencies=[api])
 def scan_status():
     s = scanner.status
     return {"running": s.running, "phase": s.phase, "files_seen": s.files_seen, "files_probed": s.files_probed,
+            "scan_id": s.scan_id, "new_movies": s.new_movies, "new_shows": s.new_shows,
+            "new_episodes": s.new_episodes,
             "started_at": s.started_at, "finished_at": s.finished_at, "errors": s.errors[-50:]}
 
 

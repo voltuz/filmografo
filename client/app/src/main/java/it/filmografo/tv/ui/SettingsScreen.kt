@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +39,6 @@ import it.filmografo.tv.BuildConfigCompat
 import it.filmografo.tv.Graph
 import it.filmografo.tv.R
 import it.filmografo.tv.data.Prefs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -92,34 +90,22 @@ fun SetupScreen(onDone: () -> Unit) {
 
 @Composable
 fun SettingsScreen(onReset: () -> Unit) {
-    MinimalScrolling { SettingsBody(onReset) }
+    val scroll = rememberScrollState()
+    MinimalScrolling(scroll) { SettingsBody(scroll, onReset) }
 }
 
 @Composable
-private fun SettingsBody(onReset: () -> Unit) {
+private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onReset: () -> Unit) {
     val p = Graph.prefs
     var dv7 by remember { mutableStateOf(p.dvProfile7) }
     var matchFps by remember { mutableStateOf(p.matchFrameRate) }
     var stats by remember { mutableStateOf(p.showStats) }
     var subScale by remember { mutableStateOf(p.subtitleScale) }
-    var scanText by remember { mutableStateOf<String?>(null) }
-    var scanning by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var skipBack by remember { mutableStateOf(p.skipBackS) }
+    var skipFwd by remember { mutableStateOf(p.skipForwardS) }
     val first = remember { FocusRequester() }
 
-    LaunchedEffect(scanning) {
-        while (scanning) {
-            val s = runCatching { Graph.api.scanStatus() }.getOrNull()
-            if (s != null) {
-                scanText = if (s.running) "In corso: ${s.filesSeen} file, ${s.filesProbed} analizzati"
-                else "Completato: ${s.filesSeen} file" + if (s.errors.isNotEmpty()) ", ${s.errors.size} errori" else ""
-                if (!s.running) scanning = false
-            }
-            delay(1500)
-        }
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().verticalScroll(scroll)
         .padding(start = 56.dp, end = 56.dp, top = LocalTopInset.current + 8.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Text("Impostazioni", style = MaterialTheme.typography.headlineLarge, color = pal.text)
@@ -163,12 +149,11 @@ private fun SettingsBody(onReset: () -> Unit) {
                     PillButton(l, { subScale = v; p.subtitleScale = v }, selected = subScale == v)
                 }
             }
-        }
-
-        Group("Libreria") {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                PillButton("Aggiorna libreria", { scope.launch { runCatching { Graph.api.scan() }; scanning = true } })
-                scanText?.let { Text(it, color = pal.muted, style = MaterialTheme.typography.bodyMedium) }
+            SkipChoice("Salto indietro", "Tasto ← del telecomando e pulsante indietro del player", skipBack) {
+                skipBack = it; p.skipBackS = it
+            }
+            SkipChoice("Salto avanti", "Tasto → del telecomando e pulsante avanti del player", skipFwd) {
+                skipFwd = it; p.skipForwardS = it
             }
         }
 
@@ -192,6 +177,19 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = pal.text)
         content()
+    }
+}
+
+private val skipSteps = listOf(5, 10, 15, 30, 60)
+
+@Composable
+private fun SkipChoice(title: String, subtitle: String, value: Int, onPick: (Int) -> Unit) {
+    Column(Modifier.padding(top = 6.dp)) {
+        Text(title, color = pal.text, style = MaterialTheme.typography.titleMedium)
+        Text(subtitle, color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        skipSteps.forEach { s -> PillButton("$s s", { onPick(s) }, selected = value == s) }
     }
 }
 

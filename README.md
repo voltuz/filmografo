@@ -156,11 +156,16 @@ The release build is signed with the local debug key (fine for sideloading).
 **Browsing:** Up from any screen reaches the tabs (Home, Film, Serie TV, Collezioni, Liste, Cerca, ⚙);
 Down drops back into the page. Back returns to the card you came from, and from any tab to Home.
 
+**Aggiorna** (on Home, Film, Serie TV and Collezioni) scans the NAS right away instead of waiting for
+the next 15-minute scan, reloads the screen and shows how many new films, series and episodes it found.
+On Film, pressing the selected sort (Titolo, Aggiunti, Anno, Voto) again reverses it; the arrow shows
+the direction.
+
 | Remote | In the player |
 |---|---|
-| Select / Down | show the controls: −10 s · play/pause · +30 s · **Audio** · **Sottotitoli** · **Info** |
-| Left / Right (controls hidden) | −10 s / +30 s |
-| Up (controls hidden) or Info | show/hide stats: decoder, HDR/Dolby Vision, passthrough, buffer |
+| Select / Up / Down | show the controls: skip back · play/pause · skip forward · **Audio** · **Sottotitoli** · **Info** |
+| Left / Right (controls hidden) | skip back / forward (10 s / 30 s by default, set in Impostazioni) |
+| Info | show/hide stats: decoder, HDR/Dolby Vision, passthrough, buffer |
 | Play/Pause, ⏩ ⏪ | as labelled, in any state |
 | Back | close the track panel → hide the controls → leave the player (progress is saved) |
 
@@ -168,8 +173,8 @@ The Audio and Sottotitoli panels label every track with what the NAS found in th
 (e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title.
 
 **Impostazioni** (settings): theme, Dolby Vision P7 as Dolby Vision or as HDR10 base layer,
-refresh-rate matching on/off, stats on/off, subtitle size, rescan the library, change server
-(asks for a second press).
+refresh-rate matching on/off, stats on/off, subtitle size, skip back / forward length (5–60 s),
+change server (asks for a second press).
 
 ### Naming tips
 
@@ -202,7 +207,7 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | | |
 |---|---|
 | `GET /api/home` | home rows |
-| `GET /api/movies?sort=title\|added\|year\|rating`, `GET /api/shows` | library |
+| `GET /api/movies?sort=title\|added\|year\|rating[&reverse=true]`, `GET /api/shows?sort=title\|added\|year[&reverse=true]` | library |
 | `GET /api/items/{id}` | details, versions, tracks, resume point |
 | `GET /api/shows/{id}/seasons/{n}`, `GET /api/next/{episode_id}` | episodes |
 | `GET /api/stream/{file_id}` | **original file bytes** (HTTP Range) |
@@ -210,7 +215,8 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | `PUT /api/progress/{id}`, `POST /api/watched/{id}` | playback state |
 | `GET /api/collections`, `GET /api/collections/{id}` | collections |
 | `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |
-| `GET /api/search?q=` · `POST /api/scan[?full=true]` · `GET /api/scan` · `POST /api/items/{id}/match` | |
+| `GET /api/search?q=` · `POST /api/items/{id}/match` | |
+| `POST /api/scan[?full=true]` → `scan_id` · `GET /api/scan` | rescan; when `scan_id` is done, `new_movies` / `new_shows` / `new_episodes` count what it added |
 
 ## Development
 

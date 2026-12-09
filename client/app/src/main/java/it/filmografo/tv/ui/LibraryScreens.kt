@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.Composable
@@ -93,7 +95,7 @@ fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit =
 }
 
 @Composable
-private fun GridHeader(title: String, subtitle: String? = null, trailing: @Composable () -> Unit = {}) {
+private fun GridHeader(title: String, subtitle: String? = null, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(end = 20.dp)) {
@@ -104,16 +106,31 @@ private fun GridHeader(title: String, subtitle: String? = null, trailing: @Compo
     }
 }
 
-private val sorts = listOf("title" to "Titolo", "added" to "Aggiunti", "year" to "Anno", "rating" to "Voto")
+/** Sort key, label, and whether its normal order is ascending (A→Z) rather than newest/highest first. */
+private val sorts = listOf(Triple("title", "Titolo", true), Triple("added", "Aggiunti", false),
+    Triple("year", "Anno", false), Triple("rating", "Voto", false))
 
 @Composable
 fun MoviesScreen(nav: Nav) {
     var sort by rememberSaveable { mutableStateOf("title") }
+    var reverse by rememberSaveable { mutableStateOf(false) }
     val tick = rememberRefreshTick()
-    Loaded(load(sort, tick, cacheKey = "movies:$sort") { Graph.api.movies(sort) }) { movies ->
+    val gen = LibraryRefresh.generation
+    Loaded(load(sort, reverse, tick, gen, cacheKey = "movies:$sort:$reverse") { Graph.api.movies(sort, reverse) }) { movies ->
         PosterGrid(movies, nav) {
             GridHeader("Film", "${movies.size} titoli") {
-                sorts.forEach { (key, label) -> PillButton(label, { sort = key }, selected = sort == key) }
+                sorts.forEach { (key, label, ascending) ->
+                    val selected = sort == key
+                    // The selected sort shows its direction; pressing it again flips it.
+                    val up = ascending != reverse
+                    PillButton(label, {
+                        if (selected) reverse = !reverse else { sort = key; reverse = false }
+                    }, selected = selected,
+                        trailingIcon = if (!selected) null
+                        else if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward)
+                }
+                Spacer(Modifier.weight(1f))
+                RefreshButton()
             }
         }
     }
@@ -122,14 +139,16 @@ fun MoviesScreen(nav: Nav) {
 @Composable
 fun ShowsScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    Loaded(load(tick, cacheKey = "shows") { Graph.api.shows() }) { shows ->
-        PosterGrid(shows, nav) { GridHeader("Serie TV", "${shows.size} serie") }
+    Loaded(load(tick, LibraryRefresh.generation, cacheKey = "shows") { Graph.api.shows() }) { shows ->
+        PosterGrid(shows, nav) {
+            GridHeader("Serie TV", "${shows.size} serie") { Spacer(Modifier.weight(1f)); RefreshButton() }
+        }
     }
 }
 
 @Composable
 fun CollectionsScreen(nav: Nav) {
-    Loaded(load(Unit, cacheKey = "collections") { Graph.api.collections() }) { cols ->
+    Loaded(load(LibraryRefresh.generation, cacheKey = "collections") { Graph.api.collections() }) { cols ->
         val first = remember { FocusRequester() }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
@@ -138,7 +157,9 @@ fun CollectionsScreen(nav: Nav) {
             verticalArrangement = Arrangement.spacedBy(26.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { GridHeader("Collezioni", "Registi, saghe, generi e decenni") }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                GridHeader("Collezioni", "Registi, saghe, generi e decenni") { Spacer(Modifier.weight(1f)); RefreshButton() }
+            }
             items(cols, key = { it.id }) { c ->
                 Column {
                     Tile({ nav.collection(c.id) }, Modifier.fillMaxWidth().aspectRatio(16f / 9f)
@@ -169,7 +190,7 @@ private fun kindLabel(kind: String) = when (kind) {
 fun CollectionScreen(nav: Nav, id: String) {
     val tick = rememberRefreshTick()
     val title = if (id == "criterion") "Criterion Collection" else id.substringAfter(":")
-    Loaded(load(id, tick, cacheKey = "collection:$id") { Graph.api.collection(id) }) { cards ->
+    Loaded(load(id, tick, LibraryRefresh.generation, cacheKey = "collection:$id") { Graph.api.collection(id) }) { cards ->
         PosterGrid(cards, nav) { GridHeader(title, "${cards.size} film") }
     }
 }

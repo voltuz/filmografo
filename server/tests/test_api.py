@@ -116,6 +116,31 @@ def test_watchlist(client):
     assert client.get("/api/lists").json()[0] == {"id": 1, "name": "Da vedere", "count": 1}
 
 
+def test_sort_reverse(client):
+    titles = lambda q: [m["title"] for m in client.get(f"/api/movies{q}").json()]
+    assert titles("?sort=title") == ["Cape Fear", "Heat"]
+    assert titles("?sort=title&reverse=true") == ["Heat", "Cape Fear"]
+    # Heat has a year, Cape Fear's comes from the file name too: both orders keep a full list.
+    assert sorted(titles("?sort=year")) == sorted(titles("?sort=year&reverse=true")) == ["Cape Fear", "Heat"]
+    assert len(client.get("/api/shows?sort=added&reverse=true").json()) == 1
+
+
+def test_scan_reports_new_items(client):
+    s = client.get("/api/scan").json()
+    assert (s["new_movies"], s["new_shows"], s["new_episodes"]) == (2, 1, 3)
+    first_id = s["scan_id"]
+
+    movies = Path(settings.movie_roots[0])
+    (movies / "Ronin 1998.mkv").write_bytes(b"r" * 1000)
+    scanner.scan()
+    s = client.get("/api/scan").json()
+    assert s["scan_id"] == first_id + 1 and not s["running"]
+    assert (s["new_movies"], s["new_shows"], s["new_episodes"]) == (1, 0, 0)
+
+    scanner.scan()  # nothing changed
+    assert client.get("/api/scan").json()["new_movies"] == 0
+
+
 def test_missing_root_does_not_hide_library(client):
     _set("movie_roots", [Path("/does/not/exist")])
     scanner.scan()

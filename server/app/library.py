@@ -134,15 +134,29 @@ def _show_stats(con, show_ids: list[int]) -> dict[int, tuple[int, int]]:
 
 
 # ---------------------------------------------------------------- listings
-def movies(con, sort: str = "title") -> list[dict]:
-    order = {"title": "sort_title", "added": "added_at DESC", "year": "year DESC, sort_title",
-             "rating": "rating DESC"}.get(sort, "sort_title")
+# Each sort as (default order, reversed order). Missing years/ratings stay at the end either way;
+# ties are always broken by title A→Z.
+_MOVIE_SORTS = {
+    "title": ("sort_title", "sort_title DESC"),
+    "added": ("added_at DESC", "added_at"),
+    "year": ("year IS NULL, year DESC, sort_title", "year IS NULL, year, sort_title"),
+    "rating": ("rating IS NULL, rating DESC, sort_title", "rating IS NULL, rating, sort_title"),
+}
+_SHOW_SORTS = {
+    "title": ("sort_title", "sort_title DESC"),
+    "added": ("last_added DESC", "last_added"),
+    "year": ("year IS NULL, year DESC, sort_title", "year IS NULL, year, sort_title"),
+}
+
+
+def movies(con, sort: str = "title", reverse: bool = False) -> list[dict]:
+    order = _MOVIE_SORTS.get(sort, _MOVIE_SORTS["title"])[1 if reverse else 0]
     rows = con.execute(f"SELECT * FROM item i WHERE type='movie' AND {VISIBLE_FILE.format(a='i')} ORDER BY {order}")
     return cards(con, rows)
 
 
-def shows(con, sort: str = "title") -> list[dict]:
-    order = {"title": "sort_title", "added": "last_added DESC", "year": "year DESC"}.get(sort, "sort_title")
+def shows(con, sort: str = "title", reverse: bool = False) -> list[dict]:
+    order = _SHOW_SORTS.get(sort, _SHOW_SORTS["title"])[1 if reverse else 0]
     rows = con.execute(
         f"SELECT i.*, (SELECT MAX(f.added_at) FROM item e JOIN file f ON f.item_id=e.id WHERE e.parent_id=i.id) "
         f"AS last_added FROM item i WHERE type='show' AND {VISIBLE_SHOW.format(a='i')} ORDER BY {order}")

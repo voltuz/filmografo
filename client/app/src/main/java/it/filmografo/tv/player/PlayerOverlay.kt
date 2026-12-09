@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,10 +26,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Subtitles
@@ -177,10 +184,12 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
             }
             Spacer(Modifier.height(22.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("10 s", { actions.touched(); actions.seekBy(-10_000) }, icon = Icons.Default.Replay10)
+                val back = it.filmografo.tv.Graph.prefs.skipBackS
+                val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
+                PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, icon = skipIcon(back, forward = false))
                 PillButton(if (ui.playing) "Pausa" else "Riproduci", { actions.touched(); actions.playPause() },
                     Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true)
-                PillButton("30 s", { actions.touched(); actions.seekBy(30_000) }, icon = Icons.Default.Forward30)
+                PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, icon = skipIcon(fwd, forward = true))
                 Spacer(Modifier.weight(1f))
                 PillButton("Audio", { actions.openSheet("audio") }, Modifier.focusRequester(audioFocus), Icons.Outlined.MusicNote)
                 PillButton("Sottotitoli", { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
@@ -197,6 +206,15 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
             "audio" -> tryFocus(audioFocus); "subs" -> tryFocus(subsFocus)
         }
     }
+}
+
+/** Numbered icons exist for 5, 10 and 30 s; other steps get plain rewind / fast-forward arrows. */
+private fun skipIcon(seconds: Int, forward: Boolean) = if (forward) when (seconds) {
+    5 -> Icons.Default.Forward5; 10 -> Icons.Default.Forward10; 30 -> Icons.Default.Forward30
+    else -> Icons.Default.FastForward
+} else when (seconds) {
+    5 -> Icons.Default.Replay5; 10 -> Icons.Default.Replay10; 30 -> Icons.Default.Replay30
+    else -> Icons.Default.FastRewind
 }
 
 @Composable
@@ -216,11 +234,13 @@ private fun TrackSheet(ui: PlayerUi) {
     val selectedIndex = ui.options.indexOfFirst { it.selected }.coerceAtLeast(0)
     Column(
         Modifier.fillMaxHeight().width(480.dp).background(pal.surface.copy(alpha = 0.97f), RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
-            .padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 28.dp),
+            .padding(top = 44.dp),
     ) {
-        Text(if (ui.sheet == "audio") "Audio" else "Sottotitoli", style = MaterialTheme.typography.headlineMedium, color = pal.text)
-        Spacer(Modifier.height(18.dp))
-        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (ui.sheet == "audio") "Audio" else "Sottotitoli", style = MaterialTheme.typography.headlineMedium, color = pal.text,
+            modifier = Modifier.padding(horizontal = 28.dp))
+        // The list clips its items: keep the margins inside it, so the focused row's glow isn't cut off.
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 28.dp)) {
             itemsIndexed(ui.options) { i, o ->
                 val fr = when { i == selectedIndex -> focus; i == 0 -> firstRow; else -> null }
                 Tile({ o.apply() }, Modifier.fillMaxWidth().let { if (fr != null) it.focusRequester(fr) else it },

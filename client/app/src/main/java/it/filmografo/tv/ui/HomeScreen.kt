@@ -20,8 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -32,13 +34,20 @@ import it.filmografo.tv.data.Card
 @Composable
 fun HomeScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    val state = load(tick, cacheKey = "home") { Graph.api.home() }
+    val state = load(tick, LibraryRefresh.generation, cacheKey = "home") { Graph.api.home() }
     var focused by remember { mutableStateOf<Card?>(null) }
     val memory = rememberFocusMemory()
 
     Loaded(state) { home ->
         if (home.rows.isEmpty()) {
-            CenterText("La libreria è vuota. Il server sta ancora scansionando?")
+            val refresh = remember { FocusRequester() }
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("La libreria è vuota. Il server sta ancora scansionando?", color = pal.muted,
+                    style = MaterialTheme.typography.bodyLarge)
+                RefreshButton(Modifier.focusRequester(refresh))
+            }
+            RequestFocusOnce(refresh)
             return@Loaded
         }
         val hero = focused ?: home.rows.first().items.firstOrNull()
@@ -46,7 +55,11 @@ fun HomeScreen(nav: Nav) {
             AnimatedContent(hero?.backdrop ?: hero?.still, transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "backdrop") { Backdrop(it) }
             Column(Modifier.fillMaxSize()) {
-                Hero(hero, Modifier.padding(top = LocalTopInset.current).height(236.dp))
+                Box(Modifier.padding(top = LocalTopInset.current).height(236.dp)) {
+                    Hero(hero)
+                    // Up from the first row lands here, then on the tab bar.
+                    RefreshButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 56.dp))
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 56.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -80,7 +93,7 @@ private fun Hero(card: Card?, modifier: Modifier = Modifier) {
         if (card == null) return@Column
         val title = if (card.isEpisode) card.showTitle ?: card.title else card.title
         Text(title, style = MaterialTheme.typography.displayMedium, color = pal.text, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp))
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 700.dp)) // clear of the refresh button
         MetaLine(
             listOf(
                 if (card.isEpisode) "${card.episodeCode} · ${card.title}" else null,

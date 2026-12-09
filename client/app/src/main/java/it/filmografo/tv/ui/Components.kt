@@ -181,11 +181,18 @@ class FocusMemory(initial: Long) {
         isFirst -> first
         else -> null
     }
+
+    val remembered get() = id != NONE
+
+    companion object {
+        /** Keys can be negative (Home packs a row hash into the high bits), so "nothing" needs its own value. */
+        const val NONE = Long.MIN_VALUE
+    }
 }
 
 @Composable
 fun rememberFocusMemory(): FocusMemory {
-    var saved by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(-1L) }
+    var saved by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(FocusMemory.NONE) }
     val memory = remember { FocusMemory(saved) }
     LaunchedEffect(memory.id) { saved = memory.id }
     return memory
@@ -194,7 +201,7 @@ fun rememberFocusMemory(): FocusMemory {
 /** Focus the remembered card if there is one, else the first. */
 @Composable
 fun RestoreFocus(memory: FocusMemory, key: Any? = Unit) {
-    if (memory.id >= 0) RequestFocusOnce(memory.restore, key, fallback = memory.first)
+    if (memory.remembered) RequestFocusOnce(memory.restore, key, fallback = memory.first)
     else RequestFocusOnce(memory.first, key)
 }
 
@@ -203,25 +210,40 @@ fun img(path: String?): String? = Graph.api.url(path)
 /**
  * Compose on TV scrolls the focused element to a fixed pivot (~30 % from the top) even when the whole
  * page fits. Detail-style pages use this instead: scroll only as much as needed to show what's focused.
+ *
+ * [top] is the strip hidden under the floating tab bar: an element there doesn't count as visible.
+ * With the page's [page] state it also snaps to the ends: whatever fits on the first screen scrolls the
+ * page right back to the top (so the title above the first control shows again), and whatever fits on the
+ * last screen scrolls it to the very end (so the last button isn't left against the edge).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private val MinimalScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+private class MinimalScroll(private val page: androidx.compose.foundation.ScrollState?, private val top: Float) :
+    androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val trailing = offset + size
+        if (page != null) {
+            val scrolled = page.value.toFloat()
+            if (scrolled + trailing <= containerSize) return -scrolled
+            val toEnd = page.maxValue - scrolled
+            if (offset - toEnd >= top) return toEnd
+        }
         return when {
-            offset >= 0f && trailing <= containerSize -> 0f
-            offset < 0f && trailing > containerSize -> 0f
-            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
+            offset >= top && trailing <= containerSize -> 0f
+            offset < top && trailing > containerSize -> 0f
+            kotlin.math.abs(offset - top) < kotlin.math.abs(trailing - containerSize) -> offset - top
             else -> trailing - containerSize
         }
     }
 }
 
+/** Pass the ScrollState of a verticalScroll page to get the snap-to-ends behaviour (see [MinimalScroll]). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun MinimalScrolling(content: @Composable () -> Unit) {
+fun MinimalScrolling(page: androidx.compose.foundation.ScrollState? = null, content: @Composable () -> Unit) {
+    val top = with(androidx.compose.ui.platform.LocalDensity.current) { LocalTopInset.current.toPx() }
+    val spec = remember(page, top) { MinimalScroll(page, top) }
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll, content = content)
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
 }
 
 // ---------------------------------------------------------------- shapes & focus style
@@ -277,6 +299,7 @@ fun PillButton(
     icon: ImageVector? = null,
     primary: Boolean = false,
     selected: Boolean = false,
+    trailingIcon: ImageVector? = null,
 ) {
     val base = if (primary) pal.accent else if (selected) pal.accentSoft else pal.surfaceHigh
     val onBase = if (primary) pal.onAccent else pal.text
@@ -299,6 +322,10 @@ fun PillButton(
                 Spacer(Modifier.width(8.dp))
             }
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (trailingIcon != null) {
+                Spacer(Modifier.width(6.dp))
+                Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

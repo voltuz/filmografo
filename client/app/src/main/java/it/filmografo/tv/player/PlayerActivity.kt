@@ -335,8 +335,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { playPause(); showControls(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); showControls(); return true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(30_000); showControls(); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(Graph.prefs.skipForwardS * 1000L); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-Graph.prefs.skipBackS * 1000L); showControls(); return true }
         }
         if (ui.sheet != null) {
             if (code == KeyEvent.KEYCODE_BACK) { if (!down) { ui.sheet = null; touched() }; return true }
@@ -349,10 +349,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         // Controls hidden.
         if (down) when (code) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); return true }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-10_000); showControls(); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(30_000); showControls(); return true }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_UP -> { showControls(); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-Graph.prefs.skipBackS * 1000L); showControls(); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(Graph.prefs.skipForwardS * 1000L); showControls(); return true }
+            KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
         }
         if (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP)) return true

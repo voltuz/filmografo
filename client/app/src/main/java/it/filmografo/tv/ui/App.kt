@@ -163,6 +163,7 @@ private fun AppContent() {
         androidx.compose.animation.AnimatedVisibility(onTab, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
             TopBar(lastTab, ::go)
         }
+        RefreshNotice()
     }
 }
 

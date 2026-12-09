@@ -25,6 +25,11 @@ class ScanStatus:
     files_probed: int = 0
     errors: list[str] = field(default_factory=list)
     phase: str = "idle"
+    scan_id: int = 0  # bumped when a scan starts
+    # Items this scan added to the library (set when it finishes).
+    new_movies: int = 0
+    new_shows: int = 0
+    new_episodes: int = 0
 
 
 status = ScanStatus()
@@ -182,7 +187,10 @@ def scan(full: bool = False) -> None:
     try:
         status.running, status.started_at, status.errors = True, time.time(), []
         status.files_seen = status.files_probed = 0
+        status.new_movies = status.new_shows = status.new_episodes = 0
+        status.scan_id += 1
         _scan(full)
+        _count_new(status.started_at)
     except Exception as e:  # keep the scheduler alive
         log.exception("scan failed")
         status.errors.append(f"scan: {e}")
@@ -246,6 +254,15 @@ def _scan(full: bool) -> None:
             if r["path"] not in seen and any(r["path"].startswith(str(root)) for root in healthy_roots):
                 con.execute("UPDATE file SET missing=1 WHERE id=?", (r["id"],))
     log.info("scan done: %d files, %d probed, %d errors", status.files_seen, status.files_probed, len(status.errors))
+
+
+def _count_new(since: float) -> None:
+    with db.connect() as con:
+        counts = {r["type"]: r["n"] for r in con.execute(
+            "SELECT type, COUNT(*) AS n FROM item WHERE added_at >= ? GROUP BY type", (since,))}
+    status.new_movies = counts.get("movie", 0)
+    status.new_shows = counts.get("show", 0)
+    status.new_episodes = counts.get("episode", 0)
 
 
 def _process(kind: str, path: Path, folder: Path | None, st: os.stat_result, row, probe_needed: bool,
