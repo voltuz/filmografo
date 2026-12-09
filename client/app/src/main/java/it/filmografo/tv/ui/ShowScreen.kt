@@ -51,7 +51,7 @@ fun ShowScreen(nav: Nav, id: Long) {
 
         Box(Modifier.fillMaxSize()) {
             Backdrop(show.backdrop)
-            Column(Modifier.fillMaxSize().padding(top = 56.dp)) {
+            Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
                 Column(Modifier.padding(horizontal = 56.dp)) {
                     Text(show.title, style = MaterialTheme.typography.displayMedium, color = pal.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
@@ -82,7 +82,9 @@ fun ShowScreen(nav: Nav, id: Long) {
                 when (val e = episodes) {
                     is Load.Ok -> LazyRow(
                         modifier = Modifier.rowFocus(),
-                        contentPadding = PaddingValues(horizontal = 56.dp, vertical = 22.dp),
+                        // Generous top gap: keeps the season pills clear of the episode cards,
+                        // which grow and glow on focus.
+                        contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 22.dp),
                         horizontalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         items(e.value, key = { it.id }) { ep ->
