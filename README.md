@@ -8,6 +8,7 @@
   <img alt="Kotlin · Compose for TV" src="https://img.shields.io/badge/Kotlin-Compose%20for%20TV-2E251F?style=flat-square&logo=kotlin&logoColor=A97BFF">
   <img alt="Python · FastAPI" src="https://img.shields.io/badge/Python-FastAPI-2E251F?style=flat-square&logo=fastapi&logoColor=009688">
   <img alt="Dolby Vision · Atmos" src="https://img.shields.io/badge/Dolby%20Vision-Atmos-D98A5F?style=flat-square&logo=dolby&logoColor=white">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2E251F?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -141,6 +142,9 @@ From the repository root:
 ```bash
 NAS=USER@NAS_IP bash deploy/deploy.sh
 ```
+
+To skip typing the addresses every time, copy `deploy/local.env.example` to `deploy/local.env` (git-ignored)
+and fill in `NAS=` and `SHIELD=`; then `bash deploy/deploy.sh` and `bash deploy/install-shield.sh` are enough.
 
 This copies `server/` and `deploy/docker-compose.yml` to `/volume1/docker/filmografo/`, creates
 `.env` with a random `FILMOGRAFO_TOKEN` on the first run, backs up the database (`data/backup-*.db`, last 5
@@ -301,9 +305,6 @@ Logo (a 35 mm film canister): `python tools/make_logo.py` regenerates the app's 
 panel's `icon.svg`, the TV banner and the README header from one definition; `python tools/make_diagram.py`
 redraws `docs/architecture.png`. Both render with headless Edge/Chrome.
 
-Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [Nunito](https://github.com/googlefonts/nunito),
-both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client/fonts-licenses)).
-
 ## Troubleshooting
 
 - **Build fails with `classes.dex … used by another process`.** A Gradle daemon is holding the file.
@@ -318,3 +319,23 @@ both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client
   sudo /usr/local/bin/docker exec filmografo python -c "import sqlite3; c=sqlite3.connect('/data/filmografo.db'); c.execute(\"UPDATE setting SET value='null' WHERE key='panel_hash'\"); c.commit()"
   sudo /usr/local/bin/docker restart filmografo
   ```
+
+## Credits
+
+<a href="https://www.themoviedb.org/"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="The Movie Database (TMDB)" height="18"></a>
+
+Titles, plots, cast, posters and backdrops come from [The Movie Database (TMDB)](https://www.themoviedb.org/).
+**This product uses the TMDB API but is not endorsed or certified by TMDB.** The same notice is in the app
+(Impostazioni) and in the control panel (Impostazioni → Informazioni). Bring your own free TMDB API token.
+
+- Playback: [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer), plus Jellyfin's
+  [media3-ffmpeg-decoder](https://github.com/jellyfin/jellyfin-androidx-media) for audio the Shield can't decode.
+- Server: [FastAPI](https://fastapi.tiangolo.com/), [guessit](https://github.com/guessit-io/guessit), `ffprobe`
+  from [FFmpeg](https://ffmpeg.org/).
+- Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [Nunito](https://github.com/googlefonts/nunito),
+  both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client/fonts-licenses)).
+- Film posters and stills in the screenshots belong to their rights holders and are shown only to illustrate the app.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The fonts keep their own license (SIL OFL 1.1).

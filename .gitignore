@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+# Your own NAS / Shield addresses for the deploy scripts (see deploy/local.env.example)
+deploy/local.env
 # Server runtime data (database, images) if run from the repo. Anchored: "data/" alone also matched the
 # app's source package client/.../tv/data/.
 /data/

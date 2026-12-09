@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Deploy/update the Filmografo server on the NAS. Run from the repo root: bash deploy/deploy.sh
+# Deploy/update the Filmografo server on the NAS. Run from the repo root:
+#   NAS=user@nas-ip bash deploy/deploy.sh      (or put NAS=… in deploy/local.env, see local.env.example)
 set -euo pipefail
 
-NAS="${NAS:-jacopo@192.168.50.3}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Your own addresses live in deploy/local.env (git-ignored); a value given on the command line wins.
+_nas="${NAS:-}"
+[ -f "$ROOT/deploy/local.env" ] && . "$ROOT/deploy/local.env"
+NAS="${_nas:-${NAS:-}}"
+: "${NAS:?set NAS=user@nas-ip, or put it in deploy/local.env}"
 DEST="/volume1/docker/filmografo"
 DOCKER="sudo -n /usr/local/bin/docker"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "→ copying server to $NAS:$DEST"
 ssh "$NAS" "sudo -n mkdir -p $DEST/server $DEST/data && sudo -n chown -R \$(id -u):\$(id -g) $DEST/server"

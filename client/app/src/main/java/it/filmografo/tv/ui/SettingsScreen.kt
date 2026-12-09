@@ -64,7 +64,7 @@ fun SetupScreen(onDone: () -> Unit) {
             Text("Collega l'app al server sul NAS.", color = pal.muted, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(6.dp))
             Text("Indirizzo del server", color = pal.text, style = MaterialTheme.typography.labelLarge)
-            TvTextField(url, { url = it }, Prefs.DEFAULT_SERVER, Modifier.fillMaxWidth().focusRequester(first))
+            TvTextField(url, { url = it }, Prefs.SERVER_HINT, Modifier.fillMaxWidth().focusRequester(first))
             Text("Token (FILMOGRAFO_TOKEN nel file .env sul NAS)", color = pal.text, style = MaterialTheme.typography.labelLarge)
             TvTextField(token, { token = it }, "token", Modifier.fillMaxWidth(), password = true)
             Spacer(Modifier.height(6.dp))
@@ -181,7 +181,12 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             }, selected = confirm)
         }
 
-        Text("Filmografo ${BuildConfigCompat.VERSION}", color = pal.muted, style = MaterialTheme.typography.bodySmall)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Filmografo ${BuildConfigCompat.VERSION}", color = pal.muted, style = MaterialTheme.typography.bodySmall)
+            // Required by TMDB's API terms of use.
+            Text("Titoli, trame e immagini da TMDB (themoviedb.org). Questo prodotto usa l'API di TMDB ma non è " +
+                "approvato né certificato da TMDB.", color = pal.muted, style = MaterialTheme.typography.bodySmall)
+        }
     }
     RequestFocusOnce(first)
 }

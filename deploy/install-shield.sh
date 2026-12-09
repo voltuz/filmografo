@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Install/update the Filmografo app on the Shield and hand it the server address + token.
 # Usage: bash deploy/install-shield.sh <shield-ip>
-# Env:   NAS=user@nas-ip (default jacopo@192.168.50.3)   ADB=path/to/adb   APK=path/to/apk
+# Env:   NAS=user@nas-ip   ADB=path/to/adb   APK=path/to/apk
+#        NAS and SHIELD can also live in deploy/local.env (git-ignored, see local.env.example).
 set -euo pipefail
-SHIELD="${1:?usage: install-shield.sh <shield-ip>}"
-NAS="${NAS:-jacopo@192.168.50.3}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+_nas="${NAS:-}"
+[ -f "$ROOT/deploy/local.env" ] && . "$ROOT/deploy/local.env"
+NAS="${_nas:-${NAS:-}}"
+SHIELD="${1:-${SHIELD:-}}"
+: "${SHIELD:?usage: install-shield.sh <shield-ip>  (or put SHIELD=… in deploy/local.env)}"
+: "${NAS:?set NAS=user@nas-ip, or put it in deploy/local.env}"
 NAS_HOST="${NAS#*@}"
 ADB="${ADB:-/c/Android/sdk/platform-tools/adb.exe}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK="${APK:-$ROOT/client/app/build/outputs/apk/release/app-release.apk}"
 
 "$ADB" connect "$SHIELD:5555"

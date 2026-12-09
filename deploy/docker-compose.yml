@@ -12,8 +12,8 @@ services:
     environment:
       # The library folders are chosen in the control panel (http://NAS_IP:8484). These two only seed it on
       # the first start, and tell it where the old /media/movies and /media/tv mounts pointed.
-      FILMOGRAFO_MOVIES: "${MOVIES_DIR:-/volume1/lilnas/Film}"
-      FILMOGRAFO_SHOWS: "${SHOWS_DIR:-/volume1/lilnas/TV Series}"
+      FILMOGRAFO_MOVIES: "${MOVIES_DIR:-/volume1/video/Film}"
+      FILMOGRAFO_SHOWS: "${SHOWS_DIR:-/volume1/video/TV Series}"
       FILMOGRAFO_BROWSE: /volume1
       FILMOGRAFO_DATA: /data
     volumes:

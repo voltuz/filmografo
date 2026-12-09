@@ -56,7 +56,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("skip_fwd", v).apply()
 
     companion object {
-        const val DEFAULT_SERVER = "http://192.168.50.3:8484"
+        /** No built-in address: it comes from the setup screen or from deploy/install-shield.sh. */
+        const val DEFAULT_SERVER = ""
+        /** Shown as a hint in the empty setup field. */
+        const val SERVER_HINT = "http://192.168.1.10:8484"
     }
 }
 

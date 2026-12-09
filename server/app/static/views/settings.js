@@ -95,5 +95,9 @@ function draw(el, s) {
 
     card("Informazioni", null, null, h("dl", { class: "kv" },
       h("dt", {}, "Versione"), h("dd", {}, s.version),
-      h("dt", {}, "Volume NAS"), h("dd", {}, `${s.browse_root} (sola lettura)`))));
+      h("dt", {}, "Volume NAS"), h("dd", {}, `${s.browse_root} (sola lettura)`),
+      // Required by TMDB's API terms of use.
+      h("dt", {}, "Metadati"), h("dd", {}, "Titoli, trame e immagini da ",
+        h("a", { href: "https://www.themoviedb.org/", target: "_blank", rel: "noopener" }, "TMDB"),
+        ". Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB."))));
 }
