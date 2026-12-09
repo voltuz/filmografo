@@ -1,0 +1,224 @@
+# Filmografo
+
+A private, direct-play media center: a small server on a Synology NAS and an Android TV app for the
+NVIDIA Shield. Built for one rule: **the video is never re-encoded.** The server only ever sends the
+original file bytes; the Shield decodes in hardware and bitstreams surround audio to the AV receiver.
+
+```
+Synology NAS (Docker)                         NVIDIA Shield (Android TV app)            LG TV + AV receiver
+┌──────────────────────────────┐   HTTP      ┌────────────────────────────────┐  HDMI   ┌────────────────┐
+│ FastAPI + SQLite             │  (range     │ Jetpack Compose for TV UI      │ ──────► │ Dolby Vision / │
+│ • scans Film / TV Series     │  requests,  │ Media3 ExoPlayer               │         │ HDR10 / SDR    │
+│ • ffprobe: codecs, HDR, DV,  │  original   │ • hardware HEVC/AVC/DV decode  │         │ TrueHD Atmos,  │
+│   Atmos, DTS-HD, subtitles   │  bytes) ──► │ • audio passthrough            │         │ DD+, DTS …     │
+│ • TMDB metadata (Italian)    │             │ • refresh-rate matching        │         └────────────────┘
+│ • progress, lists, Up Next   │             │ • Italian UI, track rules      │
+└──────────────────────────────┘             └────────────────────────────────┘
+```
+
+## Features
+
+- **Direct play only.** The server image ships `ffprobe` (to read file info) and deliberately removes
+  the `ffmpeg` binary. There is no transcode or remux code path anywhere.
+- **Formats:** MKV/MP4/M4V/AVI/MOV/TS/M2TS/WebM/MPEG · HEVC, AVC, VP9, MPEG-2 · Dolby Vision
+  profiles 5/7/8 (P7 dual-layer UHD remuxes included), HDR10, HDR10+, HLG · TrueHD/Atmos, DD+/Atmos,
+  Dolby Digital, DTS, DTS-HD MA, FLAC, LPCM, AAC, Opus · PGS, VobSub, SRT, ASS, WebVTT, sidecar `.srt`
+  files (Windows-1252 files are converted to UTF-8 on the fly).
+- **Library:** scene-style and MakeMKV file names (`Heat_t00.mkv` in a `Heat/` folder), several versions
+  of the same film (4K / 1080p, Theatrical / Director's Cut), season packs, `Extras/` folders ignored.
+- **Metadata from TMDB in Italian** (English fallback): posters, backdrops, plot, cast, director,
+  collections. Matching uses the file name, the folder name and the year; ambiguous titles prefer the
+  better-known film. Wrong matches can be pinned by hand (see below).
+- **Home:** Continua a guardare, Da vedere (watchlist), recently added, Criterion row, director rows.
+  Also Film / Serie TV grids, Collezioni (Criterion, saga, director, genre, decade), custom lists, search.
+- **Playback:** resume, watched state (≥ 92 %), Up Next countdown for episodes, output refresh rate
+  switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), stats panel.
+- **Track rules:** original-language audio (from TMDB) in the best quality available, Italian subtitles
+  (Italian films: Italian audio + forced Italian subtitles only). Choices you make in the player are
+  remembered per title.
+
+### Audio output on the Shield
+
+| Format | What the receiver gets |
+|---|---|
+| TrueHD / Atmos, DD+ / Atmos, Dolby Digital, DTS | the original bitstream (passthrough) |
+| DTS-HD MA, DTS:X | **multichannel PCM, decoded on the Shield.** The Shield's audio driver rejects DTS-HD through Android's AudioTrack API. DTS-HD MA is lossless, so the PCM is bit-identical; DTS:X plays as 7.1 without height objects |
+| FLAC, LPCM, AAC, Opus | multichannel PCM (normal Android decoding) |
+
+## Requirements
+
+- Synology NAS with **Container Manager** (Docker) and SSH. Tested on a DS923+, DSM 7.4.1.
+- NVIDIA Shield TV (Android 11) on the same network. Tested with Dolby Vision and HDR on an LG TV,
+  audio via an HDMI/eARC receiver.
+- A free [TMDB](https://www.themoviedb.org/) account (API Read Access Token).
+- A PC with Git Bash (Windows) or any bash, `ssh`, and the Android build tools (below) to build the APK.
+
+---
+
+## 1. Install the server on the Synology
+
+### One-time NAS setup
+
+1. **Enable SSH:** DSM → Control Panel → Terminal & SNMP → *Enable SSH service*.
+2. **Enable home folders:** DSM → Control Panel → User & Group → Advanced → *Enable user home service*.
+3. **SSH key** (from the PC, PowerShell):
+   ```powershell
+   ssh-keygen -t ed25519
+   type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh USER@NAS_IP "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && chmod 755 ~"
+   ```
+4. **Passwordless sudo** for Docker (the deploy script needs it):
+   ```bash
+   ssh -t USER@NAS_IP "echo 'USER ALL=(ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/USER && sudo chmod 440 /etc/sudoers.d/USER"
+   ```
+   DSM updates can remove this file. If deploys start asking for a password, run it again.
+   Undo with `sudo rm /etc/sudoers.d/USER`.
+
+### Deploy
+
+From the repository root:
+
+```bash
+NAS=USER@NAS_IP bash deploy/deploy.sh
+```
+
+This copies `server/` and `deploy/docker-compose.yml` to `/volume1/docker/filmografo/`, creates
+`.env` with a random `FILMOGRAFO_TOKEN` on the first run, builds the image and starts the container on
+port **8484**. Run the same command to update.
+
+Then edit `/volume1/docker/filmografo/.env` on the NAS (see [`deploy/.env.example`](deploy/.env.example)):
+
+- `TMDB_TOKEN=` your TMDB *API Read Access Token*
+- `MOVIES_DIR` / `SHOWS_DIR` if your library folders differ from the defaults
+
+…and recreate the container so it reads the new values:
+
+```bash
+ssh USER@NAS_IP "cd /volume1/docker/filmografo && sudo /usr/local/bin/docker compose up -d --force-recreate"
+```
+
+The first scan starts immediately (about 1 minute for ~100 files), then every 15 minutes.
+Check it with:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://NAS_IP:8484/api/scan
+```
+
+Folders are mounted **read-only**. The server never writes to your library.
+
+## 2. Build the Shield app
+
+### Toolchain (one time, no Android Studio needed)
+
+1. JDK 21: unzip [Temurin 21](https://adoptium.net/) to e.g. `C:\Android\jdk-21…`
+2. [Android command-line tools](https://developer.android.com/studio#command-line-tools-only):
+   unzip to `C:\Android\sdk\cmdline-tools\latest`, then:
+   ```bash
+   export JAVA_HOME="C:/Android/jdk-21.0.13.1+2"
+   SDK=/c/Android/sdk/cmdline-tools/latest/bin/sdkmanager.bat
+   yes | $SDK --sdk_root="C:/Android/sdk" --licenses
+   $SDK --sdk_root="C:/Android/sdk" "platform-tools" "platforms/android-36" "build-tools/36.1.0"
+   ```
+3. Point Gradle at the SDK: create `client/local.properties` containing `sdk.dir=C\:\\Android\\sdk`.
+
+Adjust the paths in [`deploy/build-apk.sh`](deploy/build-apk.sh) if you installed elsewhere.
+
+### Build
+
+```bash
+bash deploy/build-apk.sh
+# → client/app/build/outputs/apk/release/app-release.apk
+```
+
+The release build is signed with the local debug key (fine for sideloading).
+
+## 3. Install on the Shield
+
+1. On the Shield: Settings → Device Preferences → About → press **Build** 7 times, then
+   Developer options → turn on **Network debugging**.
+2. From the PC (the first time, accept *Allow debugging?* on the TV):
+   ```bash
+   NAS=USER@NAS_IP bash deploy/install-shield.sh SHIELD_IP
+   ```
+   This installs the APK and passes the server address and token to the app, so nothing has to be
+   typed with the remote. Without it, the app shows a setup screen asking for both.
+3. Recommended Shield settings:
+   - Display & Sound → Advanced → **Match content frame rate** and **Match content dynamic range**: on
+   - Display & Sound → Audio → Surround sound → **Unchanged** / allow all formats (needed for passthrough)
+
+## Using it
+
+| Remote | In the player |
+|---|---|
+| Left / Right (controls hidden) | −10 s / +30 s |
+| Up (controls hidden) or Info | show/hide stats: decoder, HDR/Dolby Vision, passthrough, buffer |
+| Select | show controls; ⚙ for audio tracks, **CC** for subtitles |
+| Back | hide controls, then exit (progress is saved) |
+
+**Impostazioni** (settings): Dolby Vision P7 as Dolby Vision or as HDR10 base layer, refresh-rate
+matching on/off, stats on/off, subtitle size, rescan the library, change server.
+
+### Naming tips
+
+Anything reasonable works. These help matching:
+
+```
+Film/Heat.1995.UHD.BluRay.2160p.DTS-HD.MA.5.1.HEVC.REMUX-FraMeSToR.mkv
+Film/Apocalypse Now/Apocalypse Now Final Cut_t00.mkv        ← MakeMKV rip: the folder name is used
+Film/Cinema Paradiso/Cinema Paradiso (Director's Cut).mkv   ← several editions of one film become versions
+TV Series/The.Sopranos.S01.BluRay.1080p/The.Sopranos.S01E01….mkv
+Film/Movie.2019.it.srt / Movie.2019.ita.forced.srt          ← sidecar subtitles next to the video
+```
+
+### Fixing a wrong match
+
+Find the TMDB id on themoviedb.org (the number in `/movie/12104-…`), the Filmografo item id from
+`/api/search?q=…`, then:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"tmdb_id": 12104}' http://NAS_IP:8484/api/items/ITEM_ID/match
+```
+
+The override is stored in the database and survives rescans.
+
+## API
+
+All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`.
+
+| | |
+|---|---|
+| `GET /api/home` | home rows |
+| `GET /api/movies?sort=title\|added\|year\|rating`, `GET /api/shows` | library |
+| `GET /api/items/{id}` | details, versions, tracks, resume point |
+| `GET /api/shows/{id}/seasons/{n}`, `GET /api/next/{episode_id}` | episodes |
+| `GET /api/stream/{file_id}` | **original file bytes** (HTTP Range) |
+| `GET /api/subs/{id}`, `GET /api/img/{kind}/{path}` | sidecar subtitles, cached TMDB images |
+| `PUT /api/progress/{id}`, `POST /api/watched/{id}` | playback state |
+| `GET /api/collections`, `GET /api/collections/{id}` | collections |
+| `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |
+| `GET /api/search?q=` · `POST /api/scan[?full=true]` · `GET /api/scan` · `POST /api/items/{id}/match` | |
+
+## Development
+
+```
+server/   FastAPI app (app/), tests (pytest), Dockerfile
+client/   Android TV app (Kotlin, Compose for TV, Media3 1.9 + Jellyfin's media3-ffmpeg-decoder)
+deploy/   docker-compose.yml, deploy.sh, build-apk.sh, install-shield.sh
+```
+
+```bash
+cd server && python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
+.venv/Scripts/python -m pytest
+```
+
+Media3 and `org.jellyfin.media3:media3-ffmpeg-decoder` must stay on the same minor version.
+
+## Troubleshooting
+
+- **Build fails with `classes.dex … used by another process`.** A Gradle daemon is holding the file.
+  `build-apk.sh` already uses `--no-daemon`; otherwise run `./gradlew --stop`.
+- **Deploy asks for a password.** A DSM update removed `/etc/sudoers.d/USER`; recreate it (step 1.4).
+- **The app says it can't reach the server.** Check `http://NAS_IP:8484/api/ping` from a browser, then
+  Impostazioni → *Cambia server*.
+- **The receiver shows PCM for a DTS-HD film.** Expected, see *Audio output on the Shield*.
+- **Titles have no posters.** `TMDB_TOKEN` is missing or the container wasn't recreated after setting it.

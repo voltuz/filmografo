@@ -1,0 +1,5 @@
+fastapi==0.124.*
+starlette>=0.47
+uvicorn[standard]==0.38.*
+httpx==0.28.*
+guessit==3.8.*

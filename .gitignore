@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data/
+client/.gradle/
+client/build/
+client/app/build/
+client/local.properties
+*.apk
+*.keystore
+*.jks

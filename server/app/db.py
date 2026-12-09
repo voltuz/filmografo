@@ -1,0 +1,144 @@
+"""SQLite storage. One short-lived connection per request / scan step."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS item(
+    id            INTEGER PRIMARY KEY,
+    type          TEXT NOT NULL CHECK (type IN ('movie','show','episode')),
+    parent_id     INTEGER REFERENCES item(id) ON DELETE CASCADE,
+    match_key     TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    original_title TEXT,
+    sort_title    TEXT,
+    year          INTEGER,
+    season        INTEGER,
+    episode       INTEGER,
+    tmdb_id       INTEGER,
+    overview      TEXT,
+    tagline       TEXT,
+    poster        TEXT,
+    backdrop      TEXT,
+    still         TEXT,
+    genres        TEXT NOT NULL DEFAULT '[]',
+    directors     TEXT NOT NULL DEFAULT '[]',
+    cast_json     TEXT NOT NULL DEFAULT '[]',
+    collection    TEXT,
+    rating        REAL,
+    runtime_min   INTEGER,
+    air_date      TEXT,
+    criterion     INTEGER NOT NULL DEFAULT 0,
+    edition       TEXT,
+    added_at      REAL NOT NULL,
+    meta_at       REAL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS item_key ON item(type, match_key);
+CREATE INDEX IF NOT EXISTS item_parent ON item(parent_id, season, episode);
+
+CREATE TABLE IF NOT EXISTS file(
+    id        INTEGER PRIMARY KEY,
+    item_id   INTEGER REFERENCES item(id) ON DELETE SET NULL,
+    path      TEXT NOT NULL UNIQUE,
+    size      INTEGER NOT NULL,
+    mtime     REAL NOT NULL,
+    info      TEXT,
+    added_at  REAL NOT NULL,
+    missing   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS file_item ON file(item_id);
+
+CREATE TABLE IF NOT EXISTS sub_file(
+    id      INTEGER PRIMARY KEY,
+    file_id INTEGER NOT NULL REFERENCES file(id) ON DELETE CASCADE,
+    path    TEXT NOT NULL UNIQUE,
+    lang    TEXT,
+    forced  INTEGER NOT NULL DEFAULT 0,
+    sdh     INTEGER NOT NULL DEFAULT 0,
+    codec   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS progress(
+    item_id     INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    watched     INTEGER NOT NULL DEFAULT 0,
+    watched_at  REAL,
+    updated_at  REAL NOT NULL,
+    file_id     INTEGER,
+    audio       TEXT,
+    sub         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS list(
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS list_item(
+    list_id  INTEGER NOT NULL REFERENCES list(id) ON DELETE CASCADE,
+    item_id  INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,
+    added_at REAL NOT NULL,
+    PRIMARY KEY (list_id, item_id)
+);
+
+-- Manual corrections: a path (file or folder) forced onto a TMDB id.
+CREATE TABLE IF NOT EXISTS override(
+    path    TEXT PRIMARY KEY,
+    type    TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL
+);
+"""
+
+WATCHLIST_ID = 1
+WATCHLIST_NAME = "Da vedere"
+
+_db_path: Path | None = None
+
+
+def init(path: Path) -> None:
+    global _db_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _db_path = path
+    with connect() as con:
+        con.executescript(SCHEMA)
+        cols = {r["name"] for r in con.execute("PRAGMA table_info(item)")}
+        if "original_language" not in cols:  # added after v1.0
+            con.execute("ALTER TABLE item ADD COLUMN original_language TEXT")
+        con.execute(
+            "INSERT OR IGNORE INTO list(id, name, created_at) VALUES (?, ?, ?)",
+            (WATCHLIST_ID, WATCHLIST_NAME, time.time()),
+        )
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    if _db_path is None:
+        raise RuntimeError("db.init() not called")
+    con = sqlite3.connect(_db_path, timeout=30)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA journal_mode = WAL")
+    try:
+        yield con
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def loads(value: str | None, default=None):
+    if not value:
+        return default
+    return json.loads(value)
+
+
+def dumps(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
