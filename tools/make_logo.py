@@ -5,8 +5,9 @@
 writes
     client/app/src/main/res/drawable/ic_mark.xml     Android vector (top bar, setup screen, launcher icon)
     server/app/static/icon.svg                       control panel (favicon, sidebar, login)
-    client/app/src/main/res/drawable-xhdpi/banner.png  Android TV launcher banner (640×360), rendered with
-                                                     headless Edge/Chrome (EDGE=path overrides the search)
+    client/app/src/main/res/drawable-xhdpi/banner.png  Android TV launcher banner (640×360)
+    docs/header.png                                  README header (1600×440)
+The two PNGs are rendered with headless Edge/Chrome (EDGE=path overrides the search).
 """
 from __future__ import annotations
 
@@ -96,6 +97,26 @@ svg {{ width: 150px; height: 150px; }}
 """
 
 
+def header_html() -> str:
+    """Wide header for the README: the mark, the name and the one-line promise."""
+    fraunces = (ROOT / "client/app/src/main/res/font/fraunces.ttf").as_uri()
+    nunito = (ROOT / "client/app/src/main/res/font/nunito.ttf").as_uri()
+    return f"""<!DOCTYPE html><html><head><style>
+@font-face {{ font-family: Fraunces; src: url("{fraunces}"); }}
+@font-face {{ font-family: Nunito; src: url("{nunito}"); }}
+html, body {{ margin: 0; width: 1600px; height: 440px; overflow: hidden; }}
+body {{ background: radial-gradient(ellipse at 30% 50%, #3F2B1F 0, {BG} 58%); display: flex; align-items: center;
+       justify-content: center; gap: 44px; color: {CREAM}; }}
+svg {{ width: 250px; height: 250px; }}
+h1 {{ margin: 0; font: 500 120px Fraunces, Georgia, serif; letter-spacing: -2px; line-height: 1;
+      font-variation-settings: "opsz" 36; }}  /* same cut as the app's titles, not the thin display one */
+p {{ margin: 18px 0 0 6px; font: 600 34px Nunito, sans-serif; color: #B3A596; }}
+p b {{ color: {ACCENT}; font-weight: 800; }}
+</style></head><body>{svg()}<div><h1>Filmografo</h1>
+<p>Direct play from your NAS to the NVIDIA Shield. <b>Never re-encoded.</b></p></div></body></html>
+"""
+
+
 def find_edge() -> str | None:
     for p in (os.environ.get("EDGE"), r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
               r"C:\Program Files\Microsoft\Edge\Application\msedge.exe", shutil.which("msedge"),
@@ -105,14 +126,14 @@ def find_edge() -> str | None:
     return None
 
 
-def render_banner(html: Path, out: Path) -> bool:
+def render(html: Path, out: Path, size: str = "640,360") -> bool:
     edge = find_edge()
     if not edge:
-        print("Edge/Chrome not found: banner not rendered (set EDGE=path/to/browser)", file=sys.stderr)
+        print(f"Edge/Chrome not found: {out.name} not rendered (set EDGE=path/to/browser)", file=sys.stderr)
         return False
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([edge, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
-                    "--window-size=640,360", f"--screenshot={out}", html.as_uri()], check=True,
+                    f"--window-size={size}", f"--screenshot={out}", html.as_uri()], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return out.exists()
 
@@ -121,10 +142,12 @@ def main() -> None:
     (ROOT / "client/app/src/main/res/drawable/ic_mark.xml").write_text(android_vector(), encoding="utf-8")
     (ROOT / "server/app/static/icon.svg").write_text(svg(), encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
-        html = Path(tmp) / "banner.html"
-        html.write_text(banner_html(), encoding="utf-8")
-        ok = render_banner(html, ROOT / "client/app/src/main/res/drawable-xhdpi/banner.png")
-    print("ic_mark.xml, icon.svg" + (", banner.png" if ok else "") + " written")
+        banner, header = Path(tmp) / "banner.html", Path(tmp) / "header.html"
+        banner.write_text(banner_html(), encoding="utf-8")
+        header.write_text(header_html(), encoding="utf-8")
+        ok = render(banner, ROOT / "client/app/src/main/res/drawable-xhdpi/banner.png")
+        ok = render(header, ROOT / "docs/header.png", "1600,440") and ok
+    print("ic_mark.xml, icon.svg" + (", banner.png, docs/header.png" if ok else "") + " written")
 
 
 if __name__ == "__main__":

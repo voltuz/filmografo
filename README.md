@@ -1,8 +1,75 @@
-# Filmografo
+<p align="center">
+  <img src="docs/header.png" alt="Filmografo — direct play from your NAS to the NVIDIA Shield. Never re-encoded." width="100%">
+</p>
 
-A private, direct-play media center: a small server on a Synology NAS and an Android TV app for the
-NVIDIA Shield. Built for one rule: **the video is never re-encoded.** The server only ever sends the
-original file bytes; the Shield decodes in hardware and bitstreams surround audio to the AV receiver.
+<p align="center">
+  <img alt="Android TV · NVIDIA Shield" src="https://img.shields.io/badge/Android%20TV-NVIDIA%20Shield-2E251F?style=flat-square&logo=nvidia&logoColor=76B900">
+  <img alt="Synology · Docker" src="https://img.shields.io/badge/Synology-Docker-2E251F?style=flat-square&logo=docker&logoColor=2496ED">
+  <img alt="Kotlin · Compose for TV" src="https://img.shields.io/badge/Kotlin-Compose%20for%20TV-2E251F?style=flat-square&logo=kotlin&logoColor=A97BFF">
+  <img alt="Python · FastAPI" src="https://img.shields.io/badge/Python-FastAPI-2E251F?style=flat-square&logo=fastapi&logoColor=009688">
+  <img alt="Dolby Vision · Atmos" src="https://img.shields.io/badge/Dolby%20Vision-Atmos-D98A5F?style=flat-square&logo=dolby&logoColor=white">
+</p>
+
+<p align="center">
+  <b>A private, direct-play media center</b>: a small server on a Synology NAS and an Android TV app for the
+  NVIDIA Shield. Built for one rule: <b>the video is never re-encoded.</b> The server only ever sends the
+  original file bytes; the Shield decodes in hardware and bitstreams surround audio to the AV receiver.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>Download the latest APK</b></a> ·
+  <a href="#1-install-the-server-on-the-synology">Install</a> ·
+  <a href="#control-panel">Control panel</a> ·
+  <a href="#using-it">Using it</a>
+</p>
+
+## A look around
+
+### On the TV
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/tv-home.jpg" alt="Home"><br>
+      <sub><b>Home</b> — the film you're on fills the screen; Continua a guardare, recently added, Criterion, directors.</sub></td>
+    <td width="50%"><img src="docs/screenshots/tv-film-page.jpg" alt="Film page"><br>
+      <sub><b>Film page</b> — 4K · Dolby Vision P7 · Atmos badges, every version of the film, and the tech sheet read from the file.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv-films.jpg" alt="Films"><br>
+      <sub><b>Film</b> — the whole library, sortable by title, date added, year or rating, both ways.</sub></td>
+    <td><img src="docs/screenshots/tv-series.jpg" alt="Series"><br>
+      <sub><b>Series</b> — next episode to play, seasons with watched counts, episode stills.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv-player.jpg" alt="Player"><br>
+      <sub><b>Player</b> — selectable timeline: Left/Right skip by your own step, Up hides, Down shows the buttons.</sub></td>
+    <td><img src="docs/screenshots/tv-player-stats.jpg" alt="Player stats"><br>
+      <sub><b>Info</b> — hardware decoder, HDR, audio passthrough, buffer: and the source is the original file, never re-encoded.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/tv-connection-test.jpg" alt="Connection test" width="60%"><br>
+      <sub><b>Connection test</b> — speed (and its slowest second), latency, packet loss and NAS disk speed, judged against the heaviest file in your library.</sub></td>
+  </tr>
+</table>
+
+### In the browser — the control panel at `http://NAS_IP:8484`
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/panel-overview.jpg" alt="Panoramica"><br>
+      <sub><b>Panoramica</b> — what's playing now, the library in numbers, scans, disk space, recently added.</sub></td>
+    <td width="50%"><img src="docs/screenshots/panel-title.jpg" alt="A title in the library"><br>
+      <sub><b>Libreria</b> — every file and track of a title; fix a wrong match by searching TMDB.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/panel-folders.jpg" alt="Cartelle"><br>
+      <sub><b>Cartelle</b> — pick library folders from any shared folder on the NAS (read-only).</sub></td>
+    <td><img src="docs/screenshots/panel-connection.jpg" alt="Connessione"><br>
+      <sub><b>Connessione</b> — the same connection test from the browser, and the history of every test.</sub></td>
+  </tr>
+</table>
+
+## How it works
 
 ```
 Synology NAS (Docker)                         NVIDIA Shield (Android TV app)            LG TV + AV receiver

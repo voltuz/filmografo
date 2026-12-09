@@ -130,9 +130,11 @@ function drawReport(el, r, previous = false) {
   const netText = !net ? null : net.type === "ethernet" ? "Cavo" : net.type === "wifi"
     ? ["Wi-Fi", net.freq_mhz ? (net.freq_mhz >= 5925 ? "6 GHz" : net.freq_mhz >= 4900 ? "5 GHz" : "2,4 GHz") : null,
       net.rssi != null ? `${net.rssi} dBm` : null].filter(Boolean).join(" · ") : "Altro";
-  const loss = r.loss_pct != null
-    ? `${fmt(r.loss_pct)}%${r.loss_loaded_pct != null ? ` · ${fmt(r.loss_loaded_pct)}% sotto carico` : ""}`
-    : r.retrans_pct != null ? `${fmt(r.retrans_pct)}% ritrasmesso` : "—";
+  // Main number in the tile, the rest small next to it (a long value would spill out of the tile).
+  const loss = r.loss_pct != null ? `${fmt(r.loss_pct)}%` : r.retrans_pct != null ? `${fmt(r.retrans_pct)}%` : "—";
+  const lossUnit = r.loss_pct != null
+    ? (r.loss_loaded_pct != null ? `${fmt(r.loss_loaded_pct)}% sotto carico` : "")
+    : r.retrans_pct != null ? "ritrasmesso" : "";
   const stat = (label, value, unit) => h("div", { class: "stat" }, h("div", { class: "n" }, value,
     unit ? h("span", { class: "muted", style: { fontSize: "15px" } }, ` ${unit}`) : null), h("div", { class: "l" }, label));
   clear(el, card(r.verdict.title,
@@ -144,7 +146,7 @@ function drawReport(el, r, previous = false) {
       stat("Latenza", fmt(r.latency?.avg), "ms"),
       stat("Jitter", fmt(r.latency?.jitter), "ms"),
       stat("Sotto carico", fmt(r.loaded_latency?.avg), "ms"),
-      stat(r.loss_pct != null ? "Pacchetti persi" : "Perdite (TCP)", loss),
+      stat(r.loss_pct != null ? "Pacchetti persi" : "Perdite (TCP)", loss, lossUnit),
       stat("Disco NAS", fmt(r.disk?.mbps), "Mb/s"),
       netText ? stat("Rete", netText, net?.link_mbps ? `${net.link_mbps} Mb/s` : "") : null),
     h("div", { class: "list" }, r.findings.map((f) => h("div", { class: "item" },
