@@ -1,4 +1,4 @@
-// Impostazioni: TMDB, metadata and panel language, scan interval, the Shield's token, panel password.
+// Impostazioni: TMDB, metadata and panel language, subtitle sources, scan interval, the Shield's token, panel password.
 import { api, h, clear, card, pageHead, btn, actionBtn, confirmDialog, toast, toastError, t } from "../ui.js";
 import { lang, setLang } from "../i18n.js";
 import { intervalOptions, startScan } from "./scans.js";
@@ -29,6 +29,20 @@ function draw(el, s) {
     tmdbStatus.textContent = r.message;
     tmdbStatus.style.color = r.ok ? "var(--ok)" : "var(--bad)";
   };
+
+  // ---------- subtitle sources (keys are never sent back: only "set" and the last 4 characters)
+  const masked = (set, hint, empty) => (set ? `•••••••••••• ${hint || ""}`.trim() : empty);
+  const osKey = h("input", { type: "password", autocomplete: "off", placeholder: masked(s.opensubtitles_api_key_set, s.opensubtitles_api_key_hint, t("settings.tokenPlaceholder")) });
+  const osUser = h("input", { type: "text", autocomplete: "off", value: s.opensubtitles_user || "", placeholder: t("subs.osUser") });
+  const osPass = h("input", { type: "password", autocomplete: "new-password", placeholder: s.opensubtitles_password_set ? "••••••••" : t("subs.osPassword") });
+  const subdlKey = h("input", { type: "password", autocomplete: "off", placeholder: masked(s.subdl_api_key_set, s.subdl_api_key_hint, t("settings.tokenPlaceholder")) });
+  const subsStatus = h("div", { class: "small", style: { display: "flex", flexDirection: "column", gap: "4px" } });
+  const testSubs = async () => {
+    const r = await api("/api/admin/subsources/test", { method: "POST" });
+    clear(subsStatus, r.length ? r.map((x) => h("div", { style: { color: x.ok ? "var(--ok)" : "var(--bad)" } }, x.message))
+      : h("div", { class: "muted" }, t("subs.noneConfigured")));
+  };
+  const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
 
   // ---------- scans
   const interval = h("select", {}, intervalOptions(s.scan_minutes)
@@ -75,6 +89,39 @@ function draw(el, s) {
         }, { kind: "primary" })),
         h("label", { class: "field" }, t("settings.panelLanguage"),
           h("small", {}, t("settings.panelLanguageHelp")), panelLang))),
+
+    card(t("subs.sources"), t("subs.sourcesSub"), null,
+      h("div", { class: "form" },
+        h("label", { class: "field" }, t("subs.osKey"),
+          h("small", {}, t("subs.osKeyHelp"), " ", link("https://www.opensubtitles.com/consumers", "opensubtitles.com/consumers")), osKey),
+        h("div", { class: "row" }, h("div", { style: { flex: 1 } }, osUser), h("div", { style: { flex: 1 } }, osPass)),
+        h("small", { class: "muted" }, t("subs.osAccountHelp")),
+        h("label", { class: "field" }, t("subs.subdlKey"),
+          h("small", {}, t("subs.subdlKeyHelp"), " ", link("https://subdl.com/panel/api", "subdl.com/panel/api")), subdlKey),
+        h("div", { class: "row" },
+          actionBtn(t("common.save"), async () => {
+            const patch = { opensubtitles_user: osUser.value.trim() };
+            if (osKey.value.trim()) patch.opensubtitles_api_key = osKey.value.trim();
+            if (osPass.value) patch.opensubtitles_password = osPass.value;
+            if (subdlKey.value.trim()) patch.subdl_api_key = subdlKey.value.trim();
+            const ns = await save(patch, t("subs.saved"));
+            osKey.value = osPass.value = subdlKey.value = "";
+            osKey.placeholder = masked(ns.opensubtitles_api_key_set, ns.opensubtitles_api_key_hint, t("settings.tokenPlaceholder"));
+            subdlKey.placeholder = masked(ns.subdl_api_key_set, ns.subdl_api_key_hint, t("settings.tokenPlaceholder"));
+            if (ns.opensubtitles_password_set) osPass.placeholder = "••••••••";
+            await testSubs();
+          }, { kind: "primary" }),
+          actionBtn(t("settings.test"), testSubs),
+          actionBtn(t("subs.forget"), async () => {
+            if (!await confirmDialog(t("subs.forgetTitle"), t("subs.forgetText"), { ok: t("common.remove"), danger: true })) return;
+            const ns = await save({ opensubtitles_api_key: "", opensubtitles_user: "", opensubtitles_password: "", subdl_api_key: "" }, t("subs.forgotten"));
+            osUser.value = "";
+            osKey.placeholder = subdlKey.placeholder = t("settings.tokenPlaceholder");
+            osPass.placeholder = t("subs.osPassword");
+            clear(subsStatus);
+            return ns;
+          }, { kind: "ghost" })),
+        subsStatus)),
 
     card(t("scans.auto"), t("settings.scanSub"), null,
       h("div", { class: "form" }, interval,

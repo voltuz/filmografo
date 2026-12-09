@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import admin, db, i18n, library, logbuffer, scanner, speedtest, store
+from . import admin, db, i18n, library, logbuffer, scanner, speedtest, store, subsources
 from .auth import api
 from .i18n import t
 from .config import settings
@@ -152,6 +152,55 @@ def subtitle(sub_id: int):
     else:
         text = raw.decode("cp1252", errors="replace")
     return Response(text.encode("utf-8"), media_type=f"{SUB_TYPES.get(r['codec'], 'text/plain')}; charset=utf-8")
+
+
+def _search_langs(langs: str | None) -> list[str]:
+    """'ita,eng' from the client; by default the client's language first, then English."""
+    codes = [c for c in (subsources.lang3(x.strip()) for x in (langs or "").split(",")) if c]
+    if not codes:
+        codes = ["eng"] if i18n.lang() == "en" else ["ita", "eng"]
+    return list(dict.fromkeys(codes))[:4]
+
+
+def _sub_context(file_id: int, langs: str | None, q: str | None = None) -> subsources.SearchContext:
+    with db.connect() as con:
+        try:
+            return subsources.context_for(con, file_id, _search_langs(langs), q)
+        except KeyError:
+            raise HTTPException(404, t("file non trovato"))
+
+
+@app.get("/api/files/{file_id}/subs/search", dependencies=[api])
+def subs_search(file_id: int, langs: str | None = None, q: str | None = None):
+    """Subtitles for this file from OpenSubtitles / SubDL (the ones set up in the panel)."""
+    ctx = _sub_context(file_id, langs, q)
+    try:
+        return subsources.search_all(ctx)
+    except subsources.SubError as e:
+        raise HTTPException(400, str(e))
+
+
+class SubDownloadIn(BaseModel):
+    provider: str
+    ref: str
+    lang: str | None = None
+    forced: bool = False
+    sdh: bool = False
+    label: str | None = None
+
+
+@app.post("/api/files/{file_id}/subs/download", dependencies=[api])
+def subs_download(file_id: int, body: SubDownloadIn):
+    """Download one search result into the data folder; it plays from then on like a sidecar file."""
+    ctx = _sub_context(file_id, body.lang)
+    try:
+        with db.connect() as con:
+            sub, remaining = subsources.download(con, file_id, ctx, body.provider, body.ref,
+                                                 lang=subsources.lang3(body.lang), forced=body.forced,
+                                                 sdh=body.sdh, label=body.label)
+    except subsources.SubError as e:
+        raise HTTPException(400, str(e))
+    return {"sub": sub, "remaining": remaining}
 
 
 @app.get("/api/img/{kind}/{path:path}", dependencies=[api])

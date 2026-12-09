@@ -139,6 +139,12 @@ def init(path: Path) -> None:
         cols = {r["name"] for r in con.execute("PRAGMA table_info(item)")}
         if "original_language" not in cols:  # added after v1.0
             con.execute("ALTER TABLE item ADD COLUMN original_language TEXT")
+        sub_cols = {r["name"] for r in con.execute("PRAGMA table_info(sub_file)")}
+        # Subtitles downloaded or uploaded from the TV / panel (server 1.3.0); sidecars stay 'sidecar'.
+        for name, decl in (("source", "TEXT NOT NULL DEFAULT 'sidecar'"), ("provider", "TEXT"),
+                           ("label", "TEXT"), ("added_at", "REAL")):
+            if name not in sub_cols:
+                con.execute(f"ALTER TABLE sub_file ADD COLUMN {name} {decl}")
         con.execute(
             "INSERT OR IGNORE INTO list(id, name, created_at) VALUES (?, ?, ?)",
             (WATCHLIST_ID, WATCHLIST_NAME, time.time()),

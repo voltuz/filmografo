@@ -16,7 +16,13 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, message: String) : IOException(message)
+class ApiException(val code: Int, message: String, val body: String = "") : IOException(message) {
+    /** The server's own message (FastAPI's {"detail": "..."}), already in the app's language. */
+    val detail: String? get() = runCatching {
+        (Json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)?.get("detail")
+            ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+    }.getOrNull()
+}
 
 /** User settings, stored on the Shield. */
 class Prefs(context: Context) {
@@ -109,7 +115,7 @@ class Api(private val prefs: Prefs) {
             val req = Request.Builder().url(prefs.serverUrl + path).method(method, body).build()
             http.newCall(req).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}: ${text.take(200)}")
+                if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}: ${text.take(200)}", text)
                 text
             }
         }
@@ -145,6 +151,10 @@ class Api(private val prefs: Prefs) {
     }
 
     /** Starts a library scan; returns the id of the scan that will cover this request. */
+    suspend fun subSearch(fileId: Long, langs: String): SubSearch = get("/api/files/$fileId/subs/search?langs=${enc(langs)}")
+    suspend fun subDownload(fileId: Long, body: SubDownloadBody): SubDownload = json.decodeFromString(SubDownload.serializer(),
+        call("POST", "/api/files/$fileId/subs/download", jsonBody(json.encodeToString(SubDownloadBody.serializer(), body))))
+
     suspend fun scan(): Int = json.decodeFromString(ScanStarted.serializer(), call("POST", "/api/scan", jsonBody("{}"))).scanId
     suspend fun scanStatus(): ScanStatus = get("/api/scan")
 

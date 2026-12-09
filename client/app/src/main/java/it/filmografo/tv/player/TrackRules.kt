@@ -56,7 +56,7 @@ object TrackRules {
         return codec + f.channelCount.coerceAtLeast(0)
     }
 
-    private fun picks(tracks: Tracks, type: Int): List<Pick> =
+    fun picks(tracks: Tracks, type: Int): List<Pick> =
         tracks.groups.filter { it.type == type }.flatMap { g ->
             (0 until g.length).filter { g.isTrackSupported(it, true) }.map { Pick(g.mediaTrackGroup, it) }
         }

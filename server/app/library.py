@@ -5,7 +5,7 @@ import random
 import time
 from datetime import date
 
-from . import db, naming
+from . import db, naming, subsources
 from .i18n import stored_title, t
 
 WATCHED_RATIO = 0.92
@@ -32,11 +32,8 @@ def files_for(con, item_id: int) -> list[dict]:
     files = []
     for r in rows:
         info = db.loads(r["info"], {}) or {}
-        subs = [
-            {"id": s["id"], "lang": s["lang"], "forced": bool(s["forced"]), "sdh": bool(s["sdh"]),
-             "codec": s["codec"], "url": f"/api/subs/{s['id']}"}
-            for s in con.execute("SELECT * FROM sub_file WHERE file_id=? ORDER BY lang", (r["id"],))
-        ]
+        subs = [subsources.sub_json(s) for s in con.execute(
+            "SELECT * FROM sub_file WHERE file_id=? ORDER BY source='sidecar' DESC, lang, id", (r["id"],))]
         name = r["path"].replace("\\", "/").rsplit("/", 1)[-1]
         edition = naming.edition_of(name.rsplit(".", 1)[0])
         label = version_label(info)

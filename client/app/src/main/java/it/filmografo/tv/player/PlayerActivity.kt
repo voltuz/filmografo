@@ -39,7 +39,11 @@ import it.filmografo.tv.Graph
 import it.filmografo.tv.data.Card
 import it.filmografo.tv.data.Detail
 import it.filmografo.tv.data.MediaFile
+import it.filmografo.tv.data.ApiException
+import it.filmografo.tv.data.ExternalSub
 import it.filmografo.tv.data.ProgressBody
+import it.filmografo.tv.data.SubDownloadBody
+import it.filmografo.tv.data.SubResult
 import it.filmografo.tv.ui.FilmografoTheme
 import it.filmografo.tv.ui.Lang
 import it.filmografo.tv.ui.langName
@@ -65,6 +69,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private const val CONTROLS_TIMEOUT_MS = 5000L
         private const val MAX_SUB_DELAY_MS = 60_000L
         private const val SYNC_REPEAT_MS = 125L
+        private val EXT_ID = Regex("ext-(\\d+)$")
+        private val PROVIDER_NAMES = mapOf("opensubtitles" to "OpenSubtitles", "subdl" to "SubDL")
     }
 
     private val ui = PlayerUi()
@@ -84,6 +90,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private val stats = StatsCollector()
     private val subtitleDelay = SubtitleDelay()
     private var lastSyncRepeat = 0L
+    /** The subtitle panel shows the online search (or its results) instead of the tracks. */
+    private var onlineMode = false
+    /** A subtitle just downloaded: select it (and keep the audio) once the reloaded file reports its tracks. */
+    private var pendingSubId: Long? = null
+    private var keepAudioKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,6 +175,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         ui.controls = false; ui.sheet = null
         audioPref = d.resume?.audio?.takeUnless { it == AUTO }; subPref = d.resume?.sub?.takeUnless { it == AUTO }
         tracksApplied = false
+        pendingSubId = null; keepAudioKey = null; onlineMode = false; ui.sheetTitle = null
         upNextCancelled = false
         upNextAtMs = computeUpNextAt(d, f)
         stats.reset(f.info)
@@ -175,6 +187,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             awaitHdmiAudio()
         }
 
+        val startMs = if (fromStart) 0L else d.resume?.positionMs ?: 0L
+        player.setMediaItem(buildMediaItem(d, f), startMs)
+        player.prepare()
+        player.playWhenReady = true
+        startLoop()
+    }
+
+    /** The original file plus its external subtitles (NAS sidecars, downloaded, uploaded) as side-loaded tracks. */
+    private fun buildMediaItem(d: Detail, f: MediaFile): MediaItem {
         val subs = f.externalSubs.mapNotNull { s ->
             val mime = when (s.codec) {
                 "srt" -> MimeTypes.APPLICATION_SUBRIP; "ass", "ssa" -> MimeTypes.TEXT_SSA; "vtt" -> MimeTypes.TEXT_VTT
@@ -189,16 +210,17 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 .setId("ext-${s.id}")
                 .build()
         }
-        val item = MediaItem.Builder()
+        return MediaItem.Builder()
             .setUri(Graph.api.url(f.url))
             .setMediaId(d.id.toString())
             .setSubtitleConfigurations(subs)
             .build()
-        val startMs = if (fromStart) 0L else d.resume?.positionMs ?: 0L
-        player.setMediaItem(item, startMs)
-        player.prepare()
-        player.playWhenReady = true
-        startLoop()
+    }
+
+    /** The external subtitle a side-loaded track comes from (its format id ends in "ext-<id>"). */
+    private fun externalSubOf(f: Format): ExternalSub? {
+        val id = EXT_ID.find(f.id ?: return null)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+        return file?.externalSubs?.firstOrNull { it.id == id }
     }
 
     /**
@@ -297,7 +319,19 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private val listener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
             if (tracks.groups.isEmpty()) return
-            ui.sheet?.let { ui.options = trackOptions(it) }
+            if (!onlineMode) ui.sheet?.let { ui.options = trackOptions(it) }
+            pendingSubId?.let { id ->
+                // The file was reloaded with a subtitle just downloaded: turn it on, keep the audio as it was.
+                val texts = TrackRules.picks(tracks, C.TRACK_TYPE_TEXT)
+                val text = texts.firstOrNull { externalSubOf(it.format)?.id == id }
+                if (text == null && texts.none { externalSubOf(it.format) != null }) return@let // side-loaded tracks not there yet
+                pendingSubId = null
+                val audio = TrackRules.chooseAudio(tracks, keepAudioKey ?: audioPref, detail?.originalLanguage)
+                player.trackSelectionParameters = if (text != null) TrackRules.apply(player.trackSelectionParameters, audio, text)
+                    else player.trackSelectionParameters
+                tracksApplied = true
+                return
+            }
             if (!tracksApplied) {
                 val autoAudio = TrackRules.chooseAudio(tracks, null, detail?.originalLanguage)
                 val autoText = TrackRules.chooseText(tracks, autoAudio?.format, null)
@@ -347,7 +381,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
         if (ui.syncing) { syncKey(event); return true }
         if (ui.sheet != null) {
-            if (code == KeyEvent.KEYCODE_BACK) { if (!down) { ui.sheet = null; touched() }; return true }
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (!down) { if (onlineMode) backToTracks() else { ui.sheet = null; touched() } }
+                return true
+            }
             return super.dispatchKeyEvent(event)
         }
         if (ui.controls) {
@@ -461,6 +498,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     override fun openSheet(kind: String) {
         touched()
+        onlineMode = false
+        ui.sheetTitle = null
         ui.options = trackOptions(kind)
         ui.sheet = kind
     }
@@ -496,7 +535,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 (a?.label?.let { "$lang · $it" } ?: lang) to listOfNotNull(
                     if (a?.commentary == true) Lang.s.commentary else null, a?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
             } else if (external) {
-                (f.label ?: langName(f.language)) to Lang.s.externalFile
+                val ext = externalSubOf(f)
+                (f.label ?: langName(f.language)) to when (ext?.source) {
+                    "download" -> Lang.s.downloadedFrom(PROVIDER_NAMES[ext.provider] ?: ext.provider ?: "?") +
+                        (ext.label?.let { " · $it" } ?: "")
+                    "upload" -> Lang.s.uploadedFile + (ext.label?.let { " · $it" } ?: "")
+                    else -> Lang.s.externalFile
+                }
             } else {
                 val sInfo = info?.subs?.getOrNull(embedded)
                 val lang = langName(sInfo?.lang ?: f.language)
@@ -513,7 +558,87 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ui.options = trackOptions(kind)
             }
         }
+        if (type == C.TRACK_TYPE_TEXT && file != null) {
+            out += TrackOption(Lang.s.searchOnline, Lang.s.searchOnlineDetail, false) { searchOnline() }
+        }
         return out
+    }
+
+    // ---------------------------------------------------------------- subtitles from the internet
+    private fun showOnline(options: List<TrackOption>) {
+        onlineMode = true
+        ui.sheetTitle = Lang.s.searchOnline.trimEnd('…', '.')
+        ui.options = options
+        ui.sheetPage++
+        touched()
+    }
+
+    private fun backToTracks() {
+        onlineMode = false
+        ui.sheetTitle = null
+        ui.options = trackOptions("subs")
+        ui.sheetPage++
+        touched()
+    }
+
+    private fun errorText(e: Throwable) = (e as? ApiException)?.detail ?: e.message
+
+    /** Search by the title's TMDB id (and this file's hash, for OpenSubtitles) in the app's language, then English. */
+    private fun searchOnline() {
+        val f = file ?: return
+        val back = TrackOption(Lang.s.backToSubtitles, null, false) { backToTracks() }
+        showOnline(listOf(TrackOption(Lang.s.searching, null, false) {}))
+        lifecycleScope.launch {
+            val r = runCatching { Graph.api.subSearch(f.id, if (Lang.code == "en") "eng" else "ita,eng") }
+            if (!onlineMode || ui.sheet != "subs" || file?.id != f.id) return@launch
+            r.onSuccess { res ->
+                val rows = res.results.take(60).map { x ->
+                    TrackOption(listOfNotNull(langName(x.lang), x.name.ifBlank { null }).joinToString(" · "),
+                        listOfNotNull(x.providerName, if (x.downloads > 0) Lang.s.downloadsN(x.downloads) else null,
+                            if (x.hashMatch) Lang.s.syncedTag else null, if (x.sdh) "SDH" else null,
+                            if (x.forced) Lang.s.forcedTag else null, if (x.ai) Lang.s.aiTag else null).joinToString(" · "),
+                        false) { downloadOnline(x) }
+                }
+                val errors = res.errors.map { TrackOption(it.message, null, false) { backToTracks() } }
+                val empty = if (rows.isEmpty()) listOf(TrackOption(Lang.s.noSubsFound, null, false) { backToTracks() }) else emptyList()
+                showOnline(rows + empty + errors + back)
+            }.onFailure { e ->
+                showOnline(listOf(TrackOption(Lang.s.searchFailed, errorText(e), false) { backToTracks() }, back))
+            }
+        }
+    }
+
+    /** Download one result, reload the file with it (same position) and turn it on. */
+    private fun downloadOnline(x: SubResult) {
+        val d = detail ?: return
+        val f = file ?: return
+        val back = TrackOption(Lang.s.backToSubtitles, null, false) { backToTracks() }
+        showOnline(listOf(TrackOption(Lang.s.downloadingSub, x.name.ifBlank { null }, false) {}))
+        lifecycleScope.launch {
+            val r = runCatching {
+                Graph.api.subDownload(f.id, SubDownloadBody(x.provider, x.ref, x.lang, x.forced, x.sdh, x.name.ifBlank { null }))
+            }
+            if (file?.id != f.id) return@launch
+            r.onSuccess { res ->
+                val updated = f.copy(externalSubs = f.externalSubs + res.sub)
+                file = updated
+                keepAudioKey = TrackRules.selected(player.currentTracks).first?.let { TrackRules.audioKey(it) }
+                pendingSubId = res.sub.id
+                onlineMode = false
+                ui.sheetTitle = null
+                ui.sheet = null
+                hideControls()
+                // New side-loaded tracks need a new media source: a short rebuffer at the same position.
+                val wasPlaying = player.playWhenReady
+                player.setMediaItem(buildMediaItem(d, updated), player.currentPosition)
+                player.prepare()
+                player.playWhenReady = wasPlaying
+            }.onFailure { e ->
+                if (onlineMode && ui.sheet == "subs") {
+                    showOnline(listOf(TrackOption(Lang.s.downloadFailed, errorText(e), false) { backToTracks() }, back))
+                }
+            }
+        }
     }
 
     private var resumeOnStart = false

@@ -86,6 +86,9 @@ Screenshots in English; Italian is the default and one setting away (see [Langua
   profiles 5/7/8 (P7 dual-layer UHD remuxes included), HDR10, HDR10+, HLG · TrueHD/Atmos, DD+/Atmos,
   Dolby Digital, DTS, DTS-HD MA, FLAC, LPCM, AAC, Opus · PGS, VobSub, SRT, ASS, WebVTT, sidecar `.srt`
   files (Windows-1252 files are converted to UTF-8 on the fly).
+- **Subtitles from the internet:** missing ones can be searched on **OpenSubtitles.com** and **SubDL** from the
+  player (Sottotitoli → *Cerca online…*) or the control panel, or uploaded by hand in the panel. See
+  [Online subtitles](#online-subtitles--sottotitoli-online).
 - **Library:** scene-style and MakeMKV file names (`Heat_t00.mkv` in a `Heat/` folder), several versions
   of the same film (4K / 1080p, Theatrical / Director's Cut), season packs, `Extras/` folders ignored.
 - **Metadata from TMDB in Italian** (or English, French, German, Spanish; English fallback): posters,
@@ -248,6 +251,11 @@ while the film keeps playing: Left/Right move the subtitles earlier/later by 0.1
 Down then OK on **Azzera** resets to 0, OK or Back closes. The delay is remembered for that file; the panel
 also has an *Azzera ritardo* row while a delay is set. It works for every subtitle kind, PGS included.
 
+**Missing subtitles?** Sottotitoli → **Cerca online…** searches OpenSubtitles and SubDL for this title, in the
+app's language and in English. Results marked *sincronizzato* were made for this exact file (OpenSubtitles'
+file hash), so their timing matches. Pick one: it is downloaded to the server, the film reloads at the same
+point with the subtitle on, and next time it is picked by itself. Back returns to the track list.
+
 **Test della connessione** (Impostazioni → Rete): about 25 s between the Shield and the NAS. It measures
 download on one connection like playback (average and slowest second), upload, latency and jitter at rest
 and under load, packet loss (UDP packets echoed on port 8484/udp), Wi-Fi signal/band/link speed, and how fast
@@ -284,6 +292,23 @@ TV Series/The.Sopranos.S01.BluRay.1080p/The.Sopranos.S01E01….mkv
 Film/Movie.2019.it.srt / Movie.2019.ita.forced.srt          ← sidecar subtitles next to the video
 ```
 
+### Online subtitles / Sottotitoli online
+
+Set up the sources once in the control panel → Impostazioni → **Sottotitoli online**:
+
+- **OpenSubtitles.com:** a free API key (create an app at
+  [opensubtitles.com/consumers](https://www.opensubtitles.com/consumers)) plus your OpenSubtitles username and
+  password. Downloads count against that account (free tier: about 5–20 a day); the panel shows how many are left.
+  The password is stored on the server, because OpenSubtitles needs it to log in.
+- **SubDL:** a free API key from [subdl.com/panel/api](https://subdl.com/panel/api).
+
+**Prova** checks both. Then, besides the player, every file in Libreria has **Cerca sottotitoli** (search,
+choose a language or type a different title) and **Carica file** (your own `.srt` / `.ass` / `.ssa` / `.vtt` /
+`.sup`). The NAS volume stays read-only: these subtitles are kept in the server's `data/subs/` folder, never next
+to the video. They survive rescans, can be deleted from the panel (files on the NAS can't), and they are not in
+the database backup (copy `data/subs/` too). The file is stored exactly as downloaded; like sidecars, text
+subtitles are sent to the player as UTF-8.
+
 ### Fixing a wrong match
 
 Control panel → **Libreria** → open the title → **Correggi abbinamento**, search TMDB and pick the right
@@ -301,13 +326,14 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | `GET /api/items/{id}` | details, versions, tracks, resume point |
 | `GET /api/shows/{id}/seasons/{n}`, `GET /api/next/{episode_id}` | episodes |
 | `GET /api/stream/{file_id}` | **original file bytes** (HTTP Range) |
-| `GET /api/subs/{id}`, `GET /api/img/{kind}/{path}` | sidecar subtitles, cached TMDB images |
+| `GET /api/subs/{id}`, `GET /api/img/{kind}/{path}` | external subtitles (sidecar, downloaded, uploaded), cached TMDB images |
+| `GET /api/files/{file_id}/subs/search[?langs=ita,eng&q=]` · `POST /api/files/{file_id}/subs/download` | search OpenSubtitles / SubDL; download one result (`{provider, ref, lang, forced, sdh, label}`) |
 | `PUT /api/progress/{id}`, `POST /api/watched/{id}` | playback state |
 | `GET /api/collections`, `GET /api/collections/{id}` | collections |
 | `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |
 | `GET /api/search?q=` · `POST /api/items/{id}/match` | |
 | `POST /api/scan[?full=true]` → `scan_id` · `GET /api/scan` | rescan; when `scan_id` is done, `new_movies` / `new_shows` / `new_episodes` count what it added |
-| `/api/admin/*` | the control panel's API (session cookie, or the same Bearer token) |
+| `/api/admin/*` | the control panel's API (session cookie, or the same Bearer token); `PUT /api/admin/files/{file_id}/subs?name=&lang=` with the file as body uploads a subtitle, `DELETE /api/admin/subs/{id}` removes one |
 
 ## Development
 

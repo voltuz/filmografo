@@ -110,7 +110,46 @@ data class ExternalSub(
     val sdh: Boolean = false,
     val codec: String,
     val url: String,
+    /** "sidecar" (next to the video on the NAS), "download" (from [provider]) or "upload" (from the panel). */
+    val source: String = "sidecar",
+    val provider: String? = null,
+    val label: String? = null,
 )
+
+/** One subtitle found online (GET /api/files/{id}/subs/search). */
+@Serializable
+data class SubResult(
+    val provider: String,
+    @SerialName("provider_name") val providerName: String = "",
+    val ref: String,
+    val lang: String? = null,
+    val name: String = "",
+    val downloads: Int = 0,
+    val sdh: Boolean = false,
+    val forced: Boolean = false,
+    /** Made for this exact file: the timing matches for sure. */
+    @SerialName("hash_match") val hashMatch: Boolean = false,
+    val ai: Boolean = false,
+)
+
+@Serializable
+data class SubSearchError(val provider: String = "", val message: String = "")
+
+@Serializable
+data class SubSearch(val results: List<SubResult> = emptyList(), val errors: List<SubSearchError> = emptyList())
+
+@Serializable
+data class SubDownloadBody(
+    val provider: String,
+    val ref: String,
+    val lang: String? = null,
+    val forced: Boolean = false,
+    val sdh: Boolean = false,
+    val label: String? = null,
+)
+
+@Serializable
+data class SubDownload(val sub: ExternalSub, val remaining: Int? = null)
 
 @Serializable
 data class MediaFile(

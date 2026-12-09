@@ -142,7 +142,7 @@ function draw(el, d, reload) {
           }, { kind: "danger" }) : null))),
 
     d.episodes.length ? card(t("type.episodes"), plural(d.episodes.length, "count.episode"), null, episodesTable(d.episodes)) : null,
-    d.files_all.length ? card(t("library.files"), null, null, h("div", { class: "list" }, d.files_all.map(fileBox))) : null);
+    d.files_all.length ? card(t("library.files"), null, null, h("div", { class: "list" }, d.files_all.map((f) => fileBox(f, reload)))) : null);
 }
 
 function episodesTable(eps) {
@@ -155,7 +155,7 @@ function episodesTable(eps) {
       h("td", {}, e.watched ? h("span", { class: "chip ok" }, t("common.watched")) : null))))));
 }
 
-function fileBox(f) {
+function fileBox(f, reload) {
   const i = f.info || {}, v = i.video || {};
   const audio = (i.audio || []).map((a) => `${a.label || a.codec}${a.lang ? ` (${a.lang})` : ""}${a.commentary ? ` · ${t("library.commentary")}` : ""}`);
   const subs = (i.subs || []).map((s) => `${s.lang || "?"}${s.forced ? ` ${t("library.forced")}` : ""}${s.codec ? ` · ${s.codec}` : ""}`);
@@ -171,11 +171,131 @@ function fileBox(f) {
         v.dv && `Dolby Vision P${v.dv.profile}`].filter(Boolean).join(" · "))] : null,
       audio.length ? [h("dt", {}, "Audio"), h("dd", {}, audio.join(" · "))] : null,
       subs.length ? [h("dt", {}, t("library.subtitles")), h("dd", {}, subs.join(" · "))] : null,
-      f.subs.length ? [h("dt", {}, t("library.external")), h("dd", {}, f.subs.map((s) =>
-        `${s.lang || "?"}${s.forced ? ` ${t("library.forced")}` : ""} (${s.codec})`).join(" · "))] : null,
+      [h("dt", {}, t("library.external")), h("dd", {}, externalSubs(f, reload))],
       i.duration_ms ? [h("dt", {}, t("library.duration")), h("dd", {}, clock(i.duration_ms))] : null,
       i.bitrate ? [h("dt", {}, "Bitrate"), h("dd", {}, `${Math.round(i.bitrate / 1e6)} Mb/s`)] : null,
       [h("dt", {}, t("library.added")), h("dd", {}, dateTime(f.added_at))]));
+}
+
+// ---------------------------------------------------------------- external subtitles
+// ISO 639-2, as the server stores them (the same codes sidecar file names give).
+const SUB_LANGS = [["ita", "Italiano"], ["eng", "English"], ["fre", "Français"], ["ger", "Deutsch"], ["spa", "Español"],
+  ["por", "Português"], ["dut", "Nederlands"], ["jpn", "日本語"]];
+const langName = (code) => SUB_LANGS.find(([k]) => k === code)?.[1] || code || "?";
+const langSelect = (value, extra = []) => h("select", {}, [...extra, ...SUB_LANGS].map(([k, label]) =>
+  h("option", { value: k, selected: k === value }, label)));
+const PROVIDER_NAMES = { opensubtitles: "OpenSubtitles", subdl: "SubDL" };
+
+function sourceChip(s) {
+  if (s.source === "download") return h("span", { class: "chip accent" }, PROVIDER_NAMES[s.provider] || s.provider || t("subs.downloaded"));
+  if (s.source === "upload") return h("span", { class: "chip accent" }, t("subs.uploaded"));
+  return h("span", { class: "chip" }, t("subs.onNas"));
+}
+
+/** The subtitle files outside the video: the NAS's (read-only), downloaded and uploaded ones. */
+function externalSubs(f, reload) {
+  return h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" } },
+    f.subs.map((s) => h("div", { class: "row", style: { gap: "8px" } },
+      h("span", {}, `${langName(s.lang)}${s.forced ? ` ${t("library.forced")}` : ""}${s.sdh ? " SDH" : ""} (${s.codec})`),
+      sourceChip(s),
+      s.label && s.source !== "sidecar" ? h("span", { class: "faint small", style: { overflowWrap: "anywhere" } }, s.label) : null,
+      s.source !== "sidecar" ? btn("", async () => {
+        if (!await confirmDialog(t("subs.deleteTitle"), t("subs.deleteText"), { ok: t("common.remove"), danger: true })) return;
+        try { await api(`/api/admin/subs/${s.id}`, { method: "DELETE" }); toast(t("subs.deleted")); reload(); } catch (e) { toastError(e); }
+      }, { small: true, iconName: "del", title: t("common.remove"), kind: "ghost" }) : null)),
+    f.missing ? null : h("div", { class: "row", style: { gap: "8px" } },
+      btn(t("subs.search"), () => searchSubs(f, reload), { small: true, iconName: "download" }),
+      btn(t("subs.upload"), () => uploadSub(f, reload), { small: true, iconName: "add" })));
+}
+
+/** Search OpenSubtitles / SubDL for this file and download the chosen result. */
+function searchSubs(f, reload) {
+  const langs = langSelect("auto", [["auto", t("subs.langAuto")]]);
+  const q = h("input", { type: "search", placeholder: t("subs.queryPlaceholder") });
+  const results = h("div", {});
+  const search = async () => {
+    clear(results, h("div", { class: "empty" }, h("span", { class: "spin" })));
+    try {
+      const params = new URLSearchParams();
+      if (langs.value !== "auto") params.set("langs", langs.value);
+      if (q.value.trim()) params.set("q", q.value.trim());
+      const r = await api(`/api/files/${f.id}/subs/search?${params}`);
+      clear(results,
+        r.errors.map((e) => h("p", { class: "small", style: { color: "var(--bad)", margin: "0 0 8px" } }, e.message)),
+        r.results.length ? h("div", { class: "table-wrap" }, h("table", {},
+          h("thead", {}, h("tr", {}, [t("subs.colLang"), t("subs.colRelease"), t("subs.colSource"), t("subs.colDownloads"), ""].map((x) => h("th", {}, x)))),
+          h("tbody", {}, r.results.map((x) => h("tr", {},
+            h("td", { style: { whiteSpace: "nowrap" } }, langName(x.lang)),
+            h("td", {}, h("div", { style: { overflowWrap: "anywhere" } }, x.name || "—"),
+              h("div", { class: "row", style: { gap: "4px", marginTop: "4px" } },
+                x.hash_match ? h("span", { class: "chip ok", title: t("subs.syncedTip") }, t("subs.synced")) : null,
+                x.sdh ? h("span", { class: "chip" }, "SDH") : null,
+                x.forced ? h("span", { class: "chip" }, t("library.forced")) : null,
+                x.ai ? h("span", { class: "chip warn" }, t("subs.ai")) : null)),
+            h("td", {}, x.provider_name),
+            h("td", {}, x.downloads ? num(x.downloads) : "—"),
+            h("td", {}, actionBtn(t("subs.download"), async () => {
+              const res = await api(`/api/files/${f.id}/subs/download`, { method: "POST",
+                body: { provider: x.provider, ref: x.ref, lang: x.lang, forced: x.forced, sdh: x.sdh, label: x.name } });
+              toast(res.remaining != null ? t("subs.downloadedLeft", { n: res.remaining }) : t("subs.downloadedOk"));
+              dialog.close();
+              reload();
+            }, { small: true, kind: "primary" })))))))
+          : h("p", { class: "empty" }, t("library.noResults")));
+    } catch (e) { clear(results, h("p", { class: "empty" }, e.message)); }
+  };
+  const dialog = modal({
+    title: t("subs.searchTitle"),
+    body: h("div", { class: "stack" },
+      h("div", { class: "faint small", style: { overflowWrap: "anywhere" } }, f.path.split(/[\\/]/).pop()),
+      h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); search(); } },
+        langs, h("div", { style: { flex: 1 } }, q), h("button", { class: "btn primary", type: "submit" }, t("library.searchBtn"))),
+      results),
+    actions: [[t("common.close"), () => {}, { kind: "ghost" }]],
+  });
+  search();
+}
+
+/** Guess the language from a name like "Film.ita.forced.srt". */
+function guessLang(name) {
+  const tokens = name.toLowerCase().split(/[.\s_\-\[\]()]+/);
+  const alias = { it: "ita", ita: "ita", italian: "ita", en: "eng", eng: "eng", english: "eng", fr: "fre", fre: "fre",
+    fra: "fre", de: "ger", ger: "ger", deu: "ger", es: "spa", spa: "spa", pt: "por", por: "por", nl: "dut", dut: "dut", ja: "jpn", jpn: "jpn" };
+  return tokens.map((x) => alias[x]).find(Boolean) || "ita";
+}
+
+/** Attach a subtitle file of your own to this video (kept on the server: the NAS folders are read-only). */
+function uploadSub(f, reload) {
+  const file = h("input", { type: "file", accept: ".srt,.ass,.ssa,.vtt,.sup" });
+  let lang = langSelect("ita");
+  const langBox = h("div", {}, lang);
+  const forced = h("input", { type: "checkbox" });
+  const sdh = h("input", { type: "checkbox" });
+  file.onchange = () => {
+    const name = file.files[0]?.name || "";
+    lang = langSelect(guessLang(name));
+    clear(langBox, lang);
+    forced.checked = /(^|[.\s_-])forced([.\s_-]|$)/i.test(name);
+    sdh.checked = /(^|[.\s_-])(sdh|cc|hi)([.\s_-]|$)/i.test(name);
+  };
+  modal({
+    title: t("subs.uploadTitle"), narrow: true,
+    body: h("div", { class: "form" },
+      h("label", { class: "field" }, t("subs.file"), h("small", {}, t("subs.fileHelp")), file),
+      h("label", { class: "field" }, t("subs.colLang"), langBox),
+      h("label", { class: "row", style: { gap: "8px" } }, forced, t("subs.forcedLabel")),
+      h("label", { class: "row", style: { gap: "8px" } }, sdh, t("subs.sdhLabel"))),
+    actions: [[t("common.cancel"), () => {}, { kind: "ghost" }], [t("subs.uploadBtn"), async () => {
+      const chosen = file.files[0];
+      if (!chosen) { toastError(new Error(t("subs.chooseFirst"))); return false; }
+      const params = new URLSearchParams({ name: chosen.name, lang: lang.value, forced: forced.checked, sdh: sdh.checked });
+      try {
+        await api(`/api/admin/files/${f.id}/subs?${params}`, { method: "PUT", body: chosen });
+      } catch (e) { toastError(e); return false; }
+      toast(t("subs.uploaded"));
+      reload();
+    }, { kind: "primary", async: true }]],
+  });
 }
 
 /** Search TMDB and pin the title (or the episode's series) to the chosen result. */

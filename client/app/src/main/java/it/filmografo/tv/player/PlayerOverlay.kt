@@ -122,6 +122,10 @@ class PlayerUi {
     /** The panel that was open last: focus returns to its button when it closes. */
     var lastSheet by mutableStateOf<String?>(null)
     var options by mutableStateOf<List<TrackOption>>(emptyList())
+    /** Replaces the panel's title (online subtitle search). */
+    var sheetTitle by mutableStateOf<String?>(null)
+    /** Bumped when the panel shows a different list (search, results): focus goes to it again. */
+    var sheetPage by mutableIntStateOf(0)
 
     /** Subtitle delay of the current file, ms (positive = later). */
     var subDelayMs by mutableLongStateOf(0L)
@@ -391,7 +395,7 @@ private fun TrackSheet(ui: PlayerUi) {
         Modifier.fillMaxHeight().width(480.dp).background(pal.surface.copy(alpha = 0.97f), RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
             .padding(top = 44.dp),
     ) {
-        Text(if (ui.sheet == "audio") "Audio" else Lang.s.subtitles, style = MaterialTheme.typography.headlineMedium, color = pal.text,
+        Text(ui.sheetTitle ?: if (ui.sheet == "audio") "Audio" else Lang.s.subtitles, style = MaterialTheme.typography.headlineMedium, color = pal.text,
             modifier = Modifier.padding(horizontal = 28.dp))
         // The list clips its items: keep the margins inside it, so the focused row's glow isn't cut off.
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -414,7 +418,7 @@ private fun TrackSheet(ui: PlayerUi) {
         }
     }
     // The selected track may be far down a long list: bring it into the list first, then focus it.
-    LaunchedEffect(ui.sheet) {
+    LaunchedEffect(ui.sheet, ui.sheetPage) {
         // This also re-runs while the panel slides out (sheet == null): don't touch focus then.
         if (ui.sheet == null) return@LaunchedEffect
         ui.lastSheet = ui.sheet

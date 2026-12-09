@@ -196,6 +196,20 @@ interface Strings {
     val none: String
     val commentary: String
     val externalFile: String
+    /** Subtitles found online, in the player's subtitle panel. */
+    val searchOnline: String
+    val searchOnlineDetail: String
+    val searching: String
+    val backToSubtitles: String
+    val noSubsFound: String
+    val searchFailed: String
+    val downloadingSub: String
+    val downloadFailed: String
+    val syncedTag: String
+    fun downloadsN(n: Int): String
+    val aiTag: String
+    fun downloadedFrom(provider: String): String
+    val uploadedFile: String
 
     // ---------------------------------------------------------------- player: stats panel
     val statRange: String
@@ -379,6 +393,19 @@ object It : Strings {
     override val none = "Nessuno"
     override val commentary = "Commento"
     override val externalFile = "File esterno"
+    override val searchOnline = "Cerca online…"
+    override val searchOnlineDetail = "OpenSubtitles, SubDL"
+    override val searching = "Ricerca in corso…"
+    override val backToSubtitles = "← Torna ai sottotitoli"
+    override val noSubsFound = "Nessun sottotitolo trovato"
+    override val searchFailed = "Ricerca non riuscita"
+    override val downloadingSub = "Download in corso…"
+    override val downloadFailed = "Download non riuscito"
+    override val syncedTag = "sincronizzato"
+    override fun downloadsN(n: Int) = "%,d download".format(Locale.ITALY, n)
+    override val aiTag = "tradotto da IA"
+    override fun downloadedFrom(provider: String) = "Scaricato · $provider"
+    override val uploadedFile = "Caricato dal pannello"
 
     override val statRange = "Gamma"
     override val statVideoDecoder = "Decoder video"
@@ -563,6 +590,19 @@ object En : Strings {
     override val none = "None"
     override val commentary = "Commentary"
     override val externalFile = "External file"
+    override val searchOnline = "Search online…"
+    override val searchOnlineDetail = "OpenSubtitles, SubDL"
+    override val searching = "Searching…"
+    override val backToSubtitles = "← Back to subtitles"
+    override val noSubsFound = "No subtitles found"
+    override val searchFailed = "Search failed"
+    override val downloadingSub = "Downloading…"
+    override val downloadFailed = "Download failed"
+    override val syncedTag = "in sync"
+    override fun downloadsN(n: Int) = "%,d downloads".format(Locale.UK, n)
+    override val aiTag = "AI translated"
+    override fun downloadedFrom(provider: String) = "Downloaded · $provider"
+    override val uploadedFile = "Uploaded from the panel"
 
     override val statRange = "Range"
     override val statVideoDecoder = "Video decoder"

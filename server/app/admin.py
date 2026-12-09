@@ -21,7 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import db, library, logbuffer, naming, scanner, store
+from . import db, library, logbuffer, naming, scanner, store, subsources
 from .config import settings
 from . import i18n
 from .i18n import t
@@ -442,8 +442,9 @@ def item_detail(item_id: int):
             files.append({
                 "id": f["id"], "path": f["path"], "size": f["size"], "missing": bool(f["missing"]),
                 "added_at": f["added_at"], "mtime": f["mtime"], "info": info, "label": library.version_label(info),
-                "subs": [dict(s) for s in con.execute("SELECT id, path, lang, forced, sdh, codec FROM sub_file "
-                                                      "WHERE file_id=? ORDER BY lang", (f["id"],))],
+                "subs": [{**subsources.sub_json(s), "path": s["path"], "added_at": s["added_at"]}
+                         for s in con.execute("SELECT * FROM sub_file WHERE file_id=? "
+                                              "ORDER BY source='sidecar' DESC, lang, id", (f["id"],))],
             })
         episodes = []
         if r["type"] == "show":
@@ -521,8 +522,66 @@ def cleanup_missing(item_id: int | None = None):
                                  "(SELECT 1 FROM file f WHERE f.item_id=item.id)").rowcount
         items_gone += con.execute("DELETE FROM item WHERE type='show' AND NOT EXISTS "
                                   "(SELECT 1 FROM item e WHERE e.parent_id=item.id)").rowcount
+    subsources.sweep_orphans()  # their downloaded / uploaded subtitles
     log.info("cleanup: %d missing files and %d titles removed", files, items_gone)
     return {"files": files, "items": items_gone}
+
+
+# ---------------------------------------------------------------- subtitles
+@router.put("/files/{file_id}/subs", dependencies=[admin])
+async def upload_sub(file_id: int, request: Request, name: str = Query(min_length=1), lang: str | None = None,
+                     forced: bool = False, sdh: bool = False):
+    """A subtitle file of your own, sent as the raw request body (no multipart)."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in subsources.UPLOAD_EXTS:
+        raise HTTPException(400, t("formato non supportato (.srt, .ass, .ssa, .vtt, .sup)"))
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > subsources.MAX_UPLOAD:
+            raise HTTPException(413, t("sottotitolo troppo grande"))
+    if not data.strip():
+        raise HTTPException(400, t("il file è vuoto"))
+    with db.connect() as con:
+        if not con.execute("SELECT 1 FROM file WHERE id=?", (file_id,)).fetchone():
+            raise HTTPException(404, t("file non trovato"))
+        sub = subsources.save_sub(con, file_id, bytes(data), ext, lang=subsources.lang3(lang), forced=forced,
+                                  sdh=sdh, source="upload", label=name[:200])
+    log.info("subtitle uploaded for file %s: %s", file_id, name)
+    return sub
+
+
+@router.delete("/subs/{sub_id}", dependencies=[admin])
+def delete_sub(sub_id: int):
+    with db.connect() as con:
+        try:
+            ok = subsources.delete_sub(con, sub_id)
+        except KeyError:
+            raise HTTPException(404, t("sottotitolo non trovato"))
+    if not ok:
+        raise HTTPException(400, t("i file sul NAS non si possono eliminare da qui (cartella in sola lettura)"))
+    return {"ok": True}
+
+
+@router.post("/subsources/test", dependencies=[admin])
+def test_subsources():
+    """Check the keys and the OpenSubtitles account saved in the settings."""
+    out = []
+    os_ = subsources.OpenSubtitles(store.get("opensubtitles_api_key") or "", store.get("opensubtitles_user") or "",
+                                   store.get("opensubtitles_password") or "")
+    sd = subsources.SubDL(store.get("subdl_api_key") or "")
+    for p in (os_, sd):
+        if not p.enabled:
+            continue
+        try:
+            out.append({"provider": p.name, "ok": True, "message": p.test()})
+        except subsources.SubError as e:
+            out.append({"provider": p.name, "ok": False, "message": str(e)})
+        except Exception as e:
+            log.warning("subtitle source test %s failed: %s", p.name, e)
+            out.append({"provider": p.name, "ok": False,
+                        "message": t("{name}: non raggiungibile", name=subsources.PROVIDER_NAMES[p.name])})
+    return out
 
 
 # ---------------------------------------------------------------- TMDB
@@ -555,7 +614,21 @@ def get_settings():
     return {"tmdb_token_set": bool(tok), "tmdb_token_hint": tok[-4:] if len(tok) > 8 else "",
             "language": store.language(), "languages": LANGUAGES, "scan_minutes": store.scan_minutes(),
             "app_token": store.app_token(), "browse_root": str(settings.browse_root), "version": VERSION,
-            "panel_language": store.panel_language()}
+            "panel_language": store.panel_language(), **_subsource_settings()}
+
+
+SECRET_SETTINGS = ("opensubtitles_api_key", "opensubtitles_password", "subdl_api_key")
+
+
+def _subsource_settings() -> dict:
+    """Keys and passwords are never sent back: only whether they are set, and the key's last 4 characters."""
+    out = {"opensubtitles_user": store.get("opensubtitles_user") or ""}
+    for k in SECRET_SETTINGS:
+        v = store.get(k) or ""
+        out[f"{k}_set"] = bool(v)
+        if not k.endswith("password"):
+            out[f"{k}_hint"] = v[-4:] if len(v) > 8 else ""
+    return out
 
 
 class SettingsIn(BaseModel):
@@ -563,6 +636,10 @@ class SettingsIn(BaseModel):
     language: str | None = None
     scan_minutes: int | None = None
     panel_language: str | None = None
+    opensubtitles_api_key: str | None = None
+    opensubtitles_user: str | None = None
+    opensubtitles_password: str | None = None
+    subdl_api_key: str | None = None
 
 
 @router.put("/settings", dependencies=[admin])
@@ -581,6 +658,10 @@ def put_settings(body: SettingsIn):
         store.put("scan_minutes", body.scan_minutes)
     if body.tmdb_token is not None:
         store.put("tmdb_token", body.tmdb_token.strip())
+    for k in (*SECRET_SETTINGS, "opensubtitles_user"):
+        v = getattr(body, k)
+        if v is not None:
+            store.put(k, v if k.endswith("password") else v.strip())
     log.info("settings updated: %s", ", ".join(k for k, v in body.model_dump().items() if v is not None))
     return get_settings()
 

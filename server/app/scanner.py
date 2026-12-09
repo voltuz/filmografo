@@ -347,7 +347,8 @@ def _migrate(con, old_item: int, new_item: int) -> None:
 
 
 def _store_sidecars(con, file_id: int, video: Path) -> None:
-    con.execute("DELETE FROM sub_file WHERE file_id=?", (file_id,))
+    # Only the files found next to the video: downloaded and uploaded subtitles live in the data folder.
+    con.execute("DELETE FROM sub_file WHERE file_id=? AND source='sidecar'", (file_id,))
     for sub in sidecars(video):
         lang, forced, sdh = naming.sidecar_info(sub, video)
         con.execute(

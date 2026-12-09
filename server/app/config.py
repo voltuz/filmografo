@@ -37,5 +37,10 @@ class Settings:
     def image_dir(self) -> Path:
         return self.data_dir / "images"
 
+    @property
+    def subs_dir(self) -> Path:
+        """Downloaded and uploaded subtitles (the NAS volume itself is read-only)."""
+        return self.data_dir / "subs"
+
 
 settings = Settings()
