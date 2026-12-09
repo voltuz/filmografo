@@ -41,11 +41,11 @@ fun ShowScreen(nav: Nav, id: Long) {
     val scope = rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
 
-    Loaded(load(id, tick, reload) { Graph.api.item(id) }) { show ->
+    Loaded(load(id, tick, reload, cacheKey = "item:$id") { Graph.api.item(id) }) { show ->
         var season by rememberSaveable(id) {
             mutableIntStateOf(show.nextUp?.season ?: show.seasons.firstOrNull()?.season ?: 1)
         }
-        val episodes = load(id, season, tick, reload) { Graph.api.season(id, season) }
+        val episodes = load(id, season, tick, reload, cacheKey = "season:$id:$season") { Graph.api.season(id, season) }
         var focused by remember { mutableStateOf<Card?>(null) }
         val current = show.seasons.firstOrNull { it.season == season }
 

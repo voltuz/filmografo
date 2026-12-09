@@ -32,7 +32,7 @@ import it.filmografo.tv.data.Card
 @Composable
 fun HomeScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    val state = load(tick) { Graph.api.home() }
+    val state = load(tick, cacheKey = "home") { Graph.api.home() }
     var focused by remember { mutableStateOf<Card?>(null) }
     val memory = rememberFocusMemory()
 

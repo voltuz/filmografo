@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 fun DetailScreen(nav: Nav, id: Long) {
     val tick = rememberRefreshTick()
     var reload by remember { mutableIntStateOf(0) }
-    Loaded(load(id, tick, reload) { Graph.api.item(id) }) { d ->
+    Loaded(load(id, tick, reload, cacheKey = "item:$id") { Graph.api.item(id) }) { d ->
         MinimalScrolling { DetailContent(nav, d, onChanged = { reload++ }) }
     }
 }
@@ -71,6 +71,7 @@ fun DetailScreen(nav: Nav, id: Long) {
 @Composable
 private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val playFocus = remember { FocusRequester() }
     var fileIndex by remember(d.id) {
         mutableIntStateOf(d.files.indexOfFirst { it.id == d.resume?.fileId }.coerceAtLeast(0))
@@ -81,7 +82,7 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(d.backdrop ?: d.still)
-        LazyColumn(contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 56.dp),
+        LazyColumn(state = listState, contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 if (d.type == "episode") {
@@ -114,7 +115,10 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                         modifier = Modifier.widthIn(max = 820.dp), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
                 }
                 // Title, details and buttons form one block, so focusing Play keeps the title on screen.
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)) {
+                // Coming back up to the buttons (from the cast, say) shows the whole top of the page again.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
+                    .onFocusChanged { if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
+                        scope.launch { listState.animateScrollToItem(0) } }) {
                     if (file == null) {
                         Text("File non disponibile", color = pal.muted)
                     } else {

@@ -110,7 +110,7 @@ private val sorts = listOf("title" to "Titolo", "added" to "Aggiunti", "year" to
 fun MoviesScreen(nav: Nav) {
     var sort by rememberSaveable { mutableStateOf("title") }
     val tick = rememberRefreshTick()
-    Loaded(load(sort, tick) { Graph.api.movies(sort) }) { movies ->
+    Loaded(load(sort, tick, cacheKey = "movies:$sort") { Graph.api.movies(sort) }) { movies ->
         PosterGrid(movies, nav) {
             GridHeader("Film", "${movies.size} titoli") {
                 sorts.forEach { (key, label) -> PillButton(label, { sort = key }, selected = sort == key) }
@@ -122,14 +122,14 @@ fun MoviesScreen(nav: Nav) {
 @Composable
 fun ShowsScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    Loaded(load(tick) { Graph.api.shows() }) { shows ->
+    Loaded(load(tick, cacheKey = "shows") { Graph.api.shows() }) { shows ->
         PosterGrid(shows, nav) { GridHeader("Serie TV", "${shows.size} serie") }
     }
 }
 
 @Composable
 fun CollectionsScreen(nav: Nav) {
-    Loaded(load(Unit) { Graph.api.collections() }) { cols ->
+    Loaded(load(Unit, cacheKey = "collections") { Graph.api.collections() }) { cols ->
         val first = remember { FocusRequester() }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
@@ -169,7 +169,7 @@ private fun kindLabel(kind: String) = when (kind) {
 fun CollectionScreen(nav: Nav, id: String) {
     val tick = rememberRefreshTick()
     val title = if (id == "criterion") "Criterion Collection" else id.substringAfter(":")
-    Loaded(load(id, tick) { Graph.api.collection(id) }) { cards ->
+    Loaded(load(id, tick, cacheKey = "collection:$id") { Graph.api.collection(id) }) { cards ->
         PosterGrid(cards, nav) { GridHeader(title, "${cards.size} film") }
     }
 }
@@ -180,7 +180,7 @@ fun ListsScreen(nav: Nav) {
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var newName by remember { mutableStateOf("") }
-    Loaded(load(tick, reload) { Graph.api.lists() }) { lists ->
+    Loaded(load(tick, reload, cacheKey = "lists") { Graph.api.lists() }) { lists ->
         val first = remember { FocusRequester() }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
@@ -224,9 +224,9 @@ fun ListsScreen(nav: Nav) {
 fun ListScreen(nav: Nav, id: Long) {
     val tick = rememberRefreshTick()
     val scope = rememberCoroutineScope()
-    val lists = load(Unit) { Graph.api.lists() }
+    val lists = load(Unit, cacheKey = "lists") { Graph.api.lists() }
     val name = (lists as? Load.Ok)?.value?.firstOrNull { it.id == id }?.name ?: "Lista"
-    Loaded(load(id, tick) { Graph.api.list(id) }) { cards ->
+    Loaded(load(id, tick, cacheKey = "list:$id") { Graph.api.list(id) }) { cards ->
         PosterGrid(cards, nav) {
             GridHeader(name, if (cards.size == 1) "1 titolo" else "${cards.size} titoli") {
                 if (id != it.filmografo.tv.data.Api.WATCHLIST) {

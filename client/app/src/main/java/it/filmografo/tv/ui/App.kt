@@ -1,6 +1,20 @@
 package it.filmografo.tv.ui
 
 import android.content.Intent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -113,30 +127,61 @@ private fun AppContent() {
     // On a tab other than Home, Back returns Home; on Home it leaves the app.
     BackHandler(enabled = onTab && current != "home") { go("home") }
 
+    // The bar keeps showing the last tab while it fades out over a detail page.
+    var lastTab by remember { mutableStateOf("home") }
+    if (onTab) lastTab = current
+
+    fun isTab(r: String?) = r in tabRoutes
+    // Between tabs: no animation (snappy). Into/out of a page: a short crossfade.
+    val enter: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> EnterTransition = {
+        if (isTab(initialState.destination.route) && isTab(targetState.destination.route)) EnterTransition.None
+        else fadeIn(tween(200))
+    }
+    val exit: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> ExitTransition = {
+        if (isTab(initialState.destination.route) && isTab(targetState.destination.route)) ExitTransition.None
+        else fadeOut(tween(150))
+    }
+
     // The bar floats over the content, so backdrops run all the way to the top of the screen.
     Box(Modifier.fillMaxSize()) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalTopInset provides if (onTab) 96.dp else 0.dp) {
-            NavHost(navController, startDestination = "home") {
-                composable("home") { HomeScreen(nav) }
-                composable("movies") { MoviesScreen(nav) }
-                composable("shows") { ShowsScreen(nav) }
-                composable("collections") { CollectionsScreen(nav) }
-                composable("collection/{id}") { CollectionScreen(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("lists") { ListsScreen(nav) }
-                composable("list/{id}") { ListScreen(nav, it.arguments?.getString("id")?.toLongOrNull() ?: 1L) }
-                composable("search") { SearchScreen(nav) }
-                composable("settings") { SettingsScreen(onReset = { configured = false }) }
-                composable("item/{id}") { DetailScreen(nav, it.arguments?.getString("id")!!.toLong()) }
-                composable("show/{id}") { ShowScreen(nav, it.arguments?.getString("id")!!.toLong()) }
-            }
+        NavHost(navController, startDestination = "home",
+            enterTransition = enter, exitTransition = exit, popEnterTransition = enter, popExitTransition = exit) {
+            // Tab screens leave room for the bar; the padding belongs to the screen, so it never changes
+            // while the screen animates out (that change made the grid jump when opening a film).
+            tab("home") { HomeScreen(nav) }
+            tab("movies") { MoviesScreen(nav) }
+            tab("shows") { ShowsScreen(nav) }
+            tab("collections") { CollectionsScreen(nav) }
+            tab("lists") { ListsScreen(nav) }
+            tab("search") { SearchScreen(nav) }
+            tab("settings") { SettingsScreen(onReset = { configured = false }) }
+            composable("collection/{id}") { CollectionScreen(nav, it.arguments?.getString("id").orEmpty()) }
+            composable("list/{id}") { ListScreen(nav, it.arguments?.getString("id")?.toLongOrNull() ?: 1L) }
+            composable("item/{id}") { DetailScreen(nav, it.arguments?.getString("id")!!.toLong()) }
+            composable("show/{id}") { ShowScreen(nav, it.arguments?.getString("id")!!.toLong()) }
         }
-        if (onTab) TopBar(current, ::go)
+        androidx.compose.animation.AnimatedVisibility(onTab, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
+            TopBar(lastTab, ::go)
+        }
+    }
+}
+
+private fun androidx.navigation.NavGraphBuilder.tab(route: String, content: @Composable () -> Unit) {
+    composable(route) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalTopInset provides 96.dp) { content() }
     }
 }
 
 @Composable
 private fun TopBar(current: String, go: (String) -> Unit) {
-    val selected = tabs.indexOfFirst { it.route == current }.coerceAtLeast(0)
+    val scope = rememberCoroutineScope()
+    val tabRequesters = remember { List(tabs.size) { FocusRequester() } }
+    // Walking along the bar moves the pill at once but only opens a screen once you stop for a moment,
+    // so passing over Film/Serie TV/… doesn't build each of those screens.
+    var pending by remember { mutableStateOf<String?>(null) }
+    var pendingJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(current) { if (pending == current) pending = null }
+    val selected = tabs.indexOfFirst { it.route == (pending ?: current) }.coerceAtLeast(0)
     Row(
         Modifier.fillMaxWidth()
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -148,14 +193,25 @@ private fun TopBar(current: String, go: (String) -> Unit) {
         Spacer(Modifier.width(10.dp))
         Text("Filmografo", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp), color = pal.text)
         Spacer(Modifier.weight(1f))
+        // Entering the bar (Up from a page) always lands on the current tab, not the nearest one:
+        // landing on Home used to switch to Home.
+        Box(Modifier.focusProperties { onEnter = { tabRequesters[selected].requestFocus() } }.focusGroup()) {
         TabRow(
             selectedTabIndex = selected,
             modifier = Modifier
                 .onFocusChanged { if (!it.hasFocus) TabBarFocus.browsing = false }
                 // Down goes straight to the screen's first card (geometric search can't reach into grids).
                 .onPreviewKeyEvent {
-                    it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
-                        it.key == androidx.compose.ui.input.key.Key.DirectionDown && ContentFocus.enter()
+                    if (it.type != androidx.compose.ui.input.key.KeyEventType.KeyDown ||
+                        it.key != androidx.compose.ui.input.key.Key.DirectionDown) return@onPreviewKeyEvent false
+                    val target = pending
+                    if (target != null && target != current) {
+                        // Down while a tab switch is pending: open it now and let it take focus.
+                        pendingJob?.cancel()
+                        TabBarFocus.browsing = false
+                        go(target)
+                        true
+                    } else ContentFocus.enter()
                 },
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             separator = { Spacer(Modifier.width(6.dp)) },
@@ -171,8 +227,16 @@ private fun TopBar(current: String, go: (String) -> Unit) {
             tabs.forEachIndexed { i, d ->
                 Tab(
                     selected = i == selected,
-                    onFocus = { if (d.route != current) { TabBarFocus.browsing = true; go(d.route) } },
-                    onClick = { go(d.route) },
+                    modifier = Modifier.focusRequester(tabRequesters[i]),
+                    onFocus = {
+                        if (d.route != (pending ?: current)) {
+                            TabBarFocus.browsing = true
+                            pending = d.route
+                            pendingJob?.cancel()
+                            pendingJob = scope.launch { delay(250); go(d.route) }
+                        }
+                    },
+                    onClick = { pendingJob?.cancel(); pending = null; go(d.route) },
                     colors = TabDefaults.pillIndicatorTabColors(
                         contentColor = pal.text, inactiveContentColor = pal.muted,
                         selectedContentColor = pal.text, focusedContentColor = pal.onAccent,
@@ -188,6 +252,7 @@ private fun TopBar(current: String, go: (String) -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }

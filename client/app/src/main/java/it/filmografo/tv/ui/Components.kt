@@ -83,11 +83,25 @@ sealed interface Load<out T> {
     data class Err(val error: Throwable) : Load<Nothing>
 }
 
-/** Loads data when a key changes; keeps showing the previous value while reloading. */
+/** Last value per cache key: screens reopen instantly and refresh in the background. */
+private val loadCache = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+/**
+ * Loads data when a key changes; keeps showing the previous value while reloading.
+ * With [cacheKey], the first frame already shows the last known value (stale-while-revalidate),
+ * so switching tabs or reopening a film doesn't flash the loading dots.
+ */
+@Suppress("UNCHECKED_CAST")
 @Composable
-fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
-    val state = produceState<Load<T>>(Load.Loading, *keys) {
-        value = try { Load.Ok(block()) } catch (e: Exception) {
+fun <T> load(vararg keys: Any?, cacheKey: String? = null, block: suspend () -> T): Load<T> {
+    val cached = cacheKey?.let { loadCache[it] as T? }
+    val state = produceState<Load<T>>(cached?.let { Load.Ok(it) } ?: Load.Loading, *keys, cacheKey) {
+        if (value !is Load.Ok) cacheKey?.let { k -> (loadCache[k] as T?)?.let { value = Load.Ok(it) } }
+        value = try {
+            val v = block()
+            if (cacheKey != null && v != null) loadCache[cacheKey] = v
+            Load.Ok(v)
+        } catch (e: Exception) {
             if (value is Load.Ok) value else Load.Err(e)
         }
     }
