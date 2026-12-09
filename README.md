@@ -71,17 +71,9 @@
 
 ## How it works
 
-```
-Synology NAS (Docker)                         NVIDIA Shield (Android TV app)            LG TV + AV receiver
-┌──────────────────────────────┐   HTTP      ┌────────────────────────────────┐  HDMI   ┌────────────────┐
-│ FastAPI + SQLite             │  (range     │ Jetpack Compose for TV UI      │ ──────► │ Dolby Vision / │
-│ • scans Film / TV Series     │  requests,  │ Media3 ExoPlayer               │         │ HDR10 / SDR    │
-│ • ffprobe: codecs, HDR, DV,  │  original   │ • hardware HEVC/AVC/DV decode  │         │ TrueHD Atmos,  │
-│   Atmos, DTS-HD, subtitles   │  bytes) ──► │ • audio passthrough            │         │ DD+, DTS …     │
-│ • TMDB metadata (Italian)    │             │ • refresh-rate matching        │         └────────────────┘
-│ • progress, lists, Up Next   │             │ • Italian UI, track rules      │
-└──────────────────────────────┘             └────────────────────────────────┘
-```
+<p align="center">
+  <img src="docs/architecture.png" alt="Synology NAS (Docker, FastAPI, SQLite) sends the original file bytes over HTTP range requests to the NVIDIA Shield app, which decodes in hardware and sends 4K HDR video and bitstream audio over HDMI to the TV and AV receiver. TMDB provides metadata to the NAS; any browser on the home network reaches the control panel on port 8484." width="100%">
+</p>
 
 ## Features
 
@@ -306,7 +298,8 @@ cd server && python -m venv .venv && .venv/Scripts/pip install -r requirements-d
 Media3 and `org.jellyfin.media3:media3-ffmpeg-decoder` must stay on the same minor version.
 
 Logo (a 35 mm film canister): `python tools/make_logo.py` regenerates the app's vector mark, the control
-panel's `icon.svg` and the TV banner from one definition.
+panel's `icon.svg`, the TV banner and the README header from one definition; `python tools/make_diagram.py`
+redraws `docs/architecture.png`. Both render with headless Edge/Chrome.
 
 Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [Nunito](https://github.com/googlefonts/nunito),
 both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client/fonts-licenses)).
