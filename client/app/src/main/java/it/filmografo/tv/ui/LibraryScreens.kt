@@ -110,6 +110,17 @@ private fun GridHeader(title: String, subtitle: String? = null, trailing: @Compo
 private val sorts = listOf(Triple("title", "Titolo", true), Triple("added", "Aggiunti", false),
     Triple("year", "Anno", false), Triple("rating", "Voto", false))
 
+/** The sort pills of a library tab. The selected one shows its direction; pressing it again flips it. */
+@Composable
+private fun SortButtons(sort: String, reverse: Boolean, onChange: (sort: String, reverse: Boolean) -> Unit) {
+    sorts.forEach { (key, label, ascending) ->
+        val selected = sort == key
+        val up = ascending != reverse
+        PillButton(label, { if (selected) onChange(key, !reverse) else onChange(key, false) }, selected = selected,
+            trailingIcon = if (!selected) null else if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward)
+    }
+}
+
 @Composable
 fun MoviesScreen(nav: Nav) {
     var sort by rememberSaveable { mutableStateOf("title") }
@@ -119,16 +130,7 @@ fun MoviesScreen(nav: Nav) {
     Loaded(load(sort, reverse, tick, gen, cacheKey = "movies:$sort:$reverse") { Graph.api.movies(sort, reverse) }) { movies ->
         PosterGrid(movies, nav) {
             GridHeader("Film", "${movies.size} titoli") {
-                sorts.forEach { (key, label, ascending) ->
-                    val selected = sort == key
-                    // The selected sort shows its direction; pressing it again flips it.
-                    val up = ascending != reverse
-                    PillButton(label, {
-                        if (selected) reverse = !reverse else { sort = key; reverse = false }
-                    }, selected = selected,
-                        trailingIcon = if (!selected) null
-                        else if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward)
-                }
+                SortButtons(sort, reverse) { s, r -> sort = s; reverse = r }
                 Spacer(Modifier.weight(1f))
                 RefreshButton()
             }
@@ -138,10 +140,17 @@ fun MoviesScreen(nav: Nav) {
 
 @Composable
 fun ShowsScreen(nav: Nav) {
+    var sort by rememberSaveable { mutableStateOf("title") }
+    var reverse by rememberSaveable { mutableStateOf(false) }
     val tick = rememberRefreshTick()
-    Loaded(load(tick, LibraryRefresh.generation, cacheKey = "shows") { Graph.api.shows() }) { shows ->
+    val gen = LibraryRefresh.generation
+    Loaded(load(sort, reverse, tick, gen, cacheKey = "shows:$sort:$reverse") { Graph.api.shows(sort, reverse) }) { shows ->
         PosterGrid(shows, nav) {
-            GridHeader("Serie TV", "${shows.size} serie") { Spacer(Modifier.weight(1f)); RefreshButton() }
+            GridHeader("Serie TV", "${shows.size} serie") {
+                SortButtons(sort, reverse) { s, r -> sort = s; reverse = r }
+                Spacer(Modifier.weight(1f))
+                RefreshButton()
+            }
         }
     }
 }

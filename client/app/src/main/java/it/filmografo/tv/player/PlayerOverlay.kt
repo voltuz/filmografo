@@ -6,8 +6,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,6 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +104,10 @@ class PlayerUi {
     var countdown by mutableIntStateOf(0)
 
     var controls by mutableStateOf(false)
+    /** Left/Right on the bare film: only the timeline shows (selected), no title or buttons. */
+    var timelineOnly by mutableStateOf(false)
+    /** Bumped every time the controls open, so focus is placed again even if they were still fading out. */
+    var shownCount by mutableIntStateOf(0)
     var controlsShownAt by mutableLongStateOf(0L)
     var playing by mutableStateOf(false)
     var position by mutableLongStateOf(0L)
@@ -113,6 +129,9 @@ interface PlayerActions {
     fun playNext()
     fun cancelNext()
     fun touched()
+    fun hideControls()
+    /** From the timeline alone, open the full controls (buttons included). */
+    fun expandControls()
 }
 
 @Composable
@@ -159,31 +178,26 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
     val playFocus = remember { FocusRequester() }
     val audioFocus = remember { FocusRequester() }
     val subsFocus = remember { FocusRequester() }
+    val timelineFocus = remember { FocusRequester() }
+    val full = !ui.timelineOnly
     Box(Modifier.fillMaxSize()) {
         // Top: title
-        Column(
+        if (full) Column(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(pal.bg.copy(alpha = 0.85f), Color.Transparent)))
                 .padding(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 60.dp),
         ) {
             Text(ui.title, style = MaterialTheme.typography.headlineLarge, color = pal.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (ui.subtitle.isNotEmpty()) Text(ui.subtitle, color = pal.text.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyLarge)
         }
-        // Bottom: progress + buttons
+        // Bottom: timeline + buttons
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, pal.bg.copy(alpha = 0.92f))))
-                .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, pal.bg.copy(alpha = if (full) 0.92f else 0.8f))))
+                .padding(start = 56.dp, end = 56.dp, top = if (full) 80.dp else 60.dp, bottom = 40.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatTime(ui.position), color = pal.text, fontFamily = Sans, fontSize = 15.sp)
-                Spacer(Modifier.width(16.dp))
-                SeekBar(ui, Modifier.weight(1f))
-                Spacer(Modifier.width(16.dp))
-                Text("−" + formatTime((ui.duration - ui.position).coerceAtLeast(0)), color = pal.text.copy(alpha = 0.75f),
-                    fontFamily = Sans, fontSize = 15.sp)
-            }
-            Spacer(Modifier.height(22.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Timeline(ui, actions, timelineFocus)
+            if (full) Spacer(Modifier.height(22.dp))
+            if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val back = it.filmografo.tv.Graph.prefs.skipBackS
                 val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
                 PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, icon = skipIcon(back, forward = false))
@@ -197,7 +211,12 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
             }
         }
     }
-    LaunchedEffect(Unit) { tryFocus(playFocus) }
+    // Opened by Left/Right on the film: the timeline is selected. Opened with OK, or grown from the timeline with
+    // Down: the Play/Pause button.
+    LaunchedEffect(ui.timelineOnly, ui.shownCount) {
+        androidx.compose.runtime.withFrameNanos { }
+        if (ui.timelineOnly) tryFocus(timelineFocus) else tryFocus(playFocus)
+    }
     // Panel closed: back to the button that opened it.
     LaunchedEffect(ui.sheet) {
         if (ui.sheet != null) return@LaunchedEffect
@@ -217,12 +236,75 @@ private fun skipIcon(seconds: Int, forward: Boolean) = if (forward) when (second
     else -> Icons.Default.FastRewind
 }
 
+/** Holding Left/Right repeats the skip at a steady pace, not at the remote's raw repeat rate. */
+private const val HOLD_REPEAT_MS = 125L
+
+/**
+ * The progress bar, selectable: Left/Right jump back/forward by the skip lengths from Impostazioni (every press
+ * seeks at once), OK pauses/resumes, Up hides the controls, Down opens the buttons (or moves to them).
+ */
 @Composable
-private fun SeekBar(ui: PlayerUi, modifier: Modifier = Modifier) {
+private fun Timeline(ui: PlayerUi, actions: PlayerActions, focus: FocusRequester) {
+    var focused by remember { mutableStateOf(false) }
+    var lastRepeat by remember { mutableLongStateOf(0L) }
+    val back = it.filmografo.tv.Graph.prefs.skipBackS
+    val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
+    Row(
+        Modifier.focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (e.nativeKeyEvent.repeatCount > 0 && now - lastRepeat < HOLD_REPEAT_MS) return@onPreviewKeyEvent true
+                        lastRepeat = now
+                        actions.touched()
+                        actions.seekBy(if (e.key == Key.DirectionLeft) -back * 1000L else fwd * 1000L)
+                        true
+                    }
+                    Key.DirectionUp -> { actions.hideControls(); true }
+                    Key.DirectionDown -> if (ui.timelineOnly) { actions.expandControls(); true } else false
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { actions.touched(); actions.playPause(); true }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(formatTime(ui.position), color = pal.text, fontFamily = Sans, fontSize = if (focused) 17.sp else 15.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal)
+        Spacer(Modifier.width(16.dp))
+        SeekBar(ui, focused, Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
+        Text("−" + formatTime((ui.duration - ui.position).coerceAtLeast(0)), color = pal.text.copy(alpha = 0.75f),
+            fontFamily = Sans, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun SeekBar(ui: PlayerUi, focused: Boolean, modifier: Modifier = Modifier) {
     val progress = if (ui.duration > 0) (ui.position.toFloat() / ui.duration).coerceIn(0f, 1f) else 0f
-    Box(modifier.height(6.dp).clip(PillShape).background(pal.text.copy(alpha = 0.18f))) {
-        Box(Modifier.fillMaxWidth(ui.buffered.coerceIn(0f, 1f)).fillMaxHeight().background(pal.text.copy(alpha = 0.22f)))
-        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(PillShape).background(pal.accent))
+    val knob = 18.dp
+    // Selected: thicker bar with a round playhead and a soft glow.
+    BoxWithConstraints(modifier.height(knob), contentAlignment = Alignment.CenterStart) {
+        val bar = if (focused) 8.dp else 6.dp
+        Box(Modifier.fillMaxWidth().height(bar).clip(PillShape).background(pal.text.copy(alpha = 0.18f))) {
+            Box(Modifier.fillMaxWidth(ui.buffered.coerceIn(0f, 1f)).fillMaxHeight().background(pal.text.copy(alpha = 0.22f)))
+            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(PillShape).background(pal.accent))
+        }
+        if (focused) {
+            val x = (maxWidth - knob) * progress
+            // Glow: a radial gradient centred on the playhead (an elevation shadow would fall below and to the side).
+            // Full strength up to the playhead's edge (knob / glow ≈ 0.4 of the radius), then fading out.
+            val glow = 44.dp
+            Box(Modifier.offset(x = x - (glow - knob) / 2).requiredSize(glow)
+                .background(Brush.radialGradient(
+                    0f to pal.accent.copy(alpha = 0.7f), 0.42f to pal.accent.copy(alpha = 0.6f),
+                    0.7f to pal.accent.copy(alpha = 0.22f), 1f to Color.Transparent), CircleShape))
+            Box(Modifier.offset(x = x).size(knob).clip(CircleShape).background(pal.text))
+        }
     }
 }
 

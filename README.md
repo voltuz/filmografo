@@ -238,6 +238,9 @@ cd server && python -m venv .venv && .venv/Scripts/pip install -r requirements-d
 
 Media3 and `org.jellyfin.media3:media3-ffmpeg-decoder` must stay on the same minor version.
 
+Logo (a 35 mm film canister): `python tools/make_logo.py` regenerates the app's vector mark, the control
+panel's `icon.svg` and the TV banner from one definition.
+
 Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [Nunito](https://github.com/googlefonts/nunito),
 both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client/fonts-licenses)).
 

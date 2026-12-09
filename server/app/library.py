@@ -144,8 +144,9 @@ _MOVIE_SORTS = {
 }
 _SHOW_SORTS = {
     "title": ("sort_title", "sort_title DESC"),
-    "added": ("last_added DESC", "last_added"),
+    "added": ("last_added DESC", "last_added"),  # newest episode first
     "year": ("year IS NULL, year DESC, sort_title", "year IS NULL, year, sort_title"),
+    "rating": ("rating IS NULL, rating DESC, sort_title", "rating IS NULL, rating, sort_title"),
 }
 
 

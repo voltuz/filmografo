@@ -335,8 +335,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { playPause(); showControls(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); showControls(); return true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(Graph.prefs.skipForwardS * 1000L); showControls(); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-Graph.prefs.skipBackS * 1000L); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(Graph.prefs.skipForwardS * 1000L); showTimelineIfHidden(); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-Graph.prefs.skipBackS * 1000L); showTimelineIfHidden(); return true }
         }
         if (ui.sheet != null) {
             if (code == KeyEvent.KEYCODE_BACK) { if (!down) { ui.sheet = null; touched() }; return true }
@@ -351,8 +351,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (down) when (code) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_UP -> { showControls(); return true }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-Graph.prefs.skipBackS * 1000L); showControls(); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(Graph.prefs.skipForwardS * 1000L); showControls(); return true }
+            // Left/Right on the bare film: move once and bring up just the timeline, already selected.
+            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-Graph.prefs.skipBackS * 1000L); showTimelineIfHidden(); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(Graph.prefs.skipForwardS * 1000L); showTimelineIfHidden(); return true }
             KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
         }
         if (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -361,14 +362,28 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     // ---------------------------------------------------------------- PlayerActions (used by the overlay)
-    private fun showControls() {
+    private fun showControls(timelineOnly: Boolean = false) {
         if (ui.loading || ui.upNext != null) return
         ui.controlsShownAt = System.currentTimeMillis()
+        ui.timelineOnly = timelineOnly
+        ui.shownCount++
         ui.controls = true
-        playerView.subtitleView?.setBottomPaddingFraction(0.24f) // keep subtitles above the controls
+        // Keep subtitles above the controls (just the timeline needs less room).
+        playerView.subtitleView?.setBottomPaddingFraction(if (timelineOnly) 0.14f else 0.24f)
     }
 
-    private fun hideControls() {
+    private fun showTimelineIfHidden() {
+        if (ui.controls) touched() else showControls(timelineOnly = true)
+    }
+
+    override fun expandControls() {
+        touched()
+        ui.timelineOnly = false
+        playerView.subtitleView?.setBottomPaddingFraction(0.24f)
+    }
+
+    // timelineOnly is left as is: resetting it here would flash the buttons in while the controls fade out.
+    override fun hideControls() {
         ui.controls = false
         playerView.subtitleView?.setBottomPaddingFraction(0.06f)
         ui.sheet = null

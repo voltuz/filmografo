@@ -78,7 +78,9 @@ def test_sort_reverse(client):
     assert titles("?sort=title&reverse=true") == ["Heat", "Cape Fear"]
     # Heat has a year, Cape Fear's comes from the file name too: both orders keep a full list.
     assert sorted(titles("?sort=year")) == sorted(titles("?sort=year&reverse=true")) == ["Cape Fear", "Heat"]
-    assert len(client.get("/api/shows?sort=added&reverse=true").json()) == 1
+    for sort in ("title", "added", "year", "rating"):
+        for rev in ("false", "true"):
+            assert len(client.get(f"/api/shows?sort={sort}&reverse={rev}").json()) == 1
 
 
 def test_scan_reports_new_items(client):
