@@ -158,7 +158,8 @@ fun ShowsScreen(nav: Nav) {
 @Composable
 fun CollectionsScreen(nav: Nav) {
     Loaded(load(LibraryRefresh.generation, cacheKey = "collections") { Graph.api.collections() }) { cols ->
-        val first = remember { FocusRequester() }
+        // Back from a collection lands on the tile you opened (collection ids are strings: remember their hash).
+        val memory = rememberFocusMemory()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
             contentPadding = gridPadding(),
@@ -171,8 +172,9 @@ fun CollectionsScreen(nav: Nav) {
             }
             items(cols, key = { it.id }) { c ->
                 Column {
+                    val key = c.id.hashCode().toLong()
                     Tile({ nav.collection(c.id) }, Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .let { if (c == cols.first()) it.focusRequester(first) else it }, focusedScale = 1.05f) {
+                        .remembering(memory, key, c == cols.first()), focusedScale = 1.05f) {
                         Row(Modifier.fillMaxSize()) {
                             c.posters.take(4).forEach { p ->
                                 AsyncImage(img(p), null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
@@ -186,8 +188,15 @@ fun CollectionsScreen(nav: Nav) {
                 }
             }
         }
-        RequestFocusOnce(first)
+        if (cols.isNotEmpty()) RestoreFocus(memory, cols.size)
     }
+}
+
+/** A tile that [memory] can focus again: the remembered one, or the first when nothing is remembered yet. */
+private fun Modifier.remembering(memory: FocusMemory, key: Long, isFirst: Boolean): Modifier {
+    val requester = memory.requesterFor(key, isFirst)
+    return (if (requester != null) focusRequester(requester) else this)
+        .onFocusChanged { if (it.isFocused) memory.id = key }
 }
 
 private fun kindLabel(kind: String) = when (kind) {
@@ -211,7 +220,7 @@ fun ListsScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var newName by remember { mutableStateOf("") }
     Loaded(load(tick, reload, cacheKey = "lists") { Graph.api.lists() }) { lists ->
-        val first = remember { FocusRequester() }
+        val memory = rememberFocusMemory()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
             contentPadding = gridPadding(),
@@ -222,7 +231,7 @@ fun ListsScreen(nav: Nav) {
             item(span = { GridItemSpan(maxLineSpan) }) { GridHeader(Lang.s.tabLists, Lang.s.listsSubtitle) }
             items(lists, key = { it.id }) { l ->
                 Tile({ nav.list(l.id) }, Modifier.fillMaxWidth().height(96.dp)
-                    .let { if (l == lists.first()) it.focusRequester(first) else it }, focusedScale = 1.04f,
+                    .remembering(memory, l.id, l == lists.first()), focusedScale = 1.04f,
                     container = pal.surfaceHigh) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Outlined.List, null, tint = pal.accent, modifier = Modifier.size(28.dp))
@@ -246,7 +255,7 @@ fun ListsScreen(nav: Nav) {
                 }
             }
         }
-        RequestFocusOnce(first)
+        if (lists.isNotEmpty()) RestoreFocus(memory, lists.size)
     }
 }
 

@@ -369,12 +369,13 @@ private fun SeekBar(ui: PlayerUi, focused: Boolean, modifier: Modifier = Modifie
         if (focused) {
             val x = (maxWidth - knob) * progress
             // Glow: a radial gradient centred on the playhead (an elevation shadow would fall below and to the side).
-            // Full strength up to the playhead's edge (knob / glow ≈ 0.4 of the radius), then fading out.
-            val glow = 44.dp
+            // As soft as the other focus glows (pills 0.35, tiles 0.45): from the playhead's edge (knob / glow ≈ 0.45
+            // of the radius) it fades out.
+            val glow = 40.dp
             Box(Modifier.offset(x = x - (glow - knob) / 2).requiredSize(glow)
                 .background(Brush.radialGradient(
-                    0f to pal.accent.copy(alpha = 0.7f), 0.42f to pal.accent.copy(alpha = 0.6f),
-                    0.7f to pal.accent.copy(alpha = 0.22f), 1f to Color.Transparent), CircleShape))
+                    0f to pal.accent.copy(alpha = 0.35f), 0.45f to pal.accent.copy(alpha = 0.3f),
+                    0.72f to pal.accent.copy(alpha = 0.1f), 1f to Color.Transparent), CircleShape))
             Box(Modifier.offset(x = x).size(knob).clip(CircleShape).background(pal.text))
         }
     }
