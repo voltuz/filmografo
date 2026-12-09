@@ -1,4 +1,7 @@
-"""Runtime settings, read from environment variables (see deploy/.env.example)."""
+"""Environment settings (see deploy/.env.example).
+
+Folders, tokens, language and scan interval here only seed the control panel's settings on the first start
+(see store.py); after that the panel owns them."""
 from __future__ import annotations
 
 import os
@@ -21,6 +24,10 @@ class Settings:
     scan_interval_min: int = field(default_factory=lambda: int(os.environ.get("FILMOGRAFO_SCAN_MINUTES", "15")))
     language: str = field(default_factory=lambda: os.environ.get("FILMOGRAFO_LANGUAGE", "it-IT"))
     ffprobe: str = field(default_factory=lambda: os.environ.get("FFPROBE", "ffprobe"))
+    # The folder picker in the panel can only browse inside this (the NAS volume, mounted read-only).
+    browse_root: Path = field(default_factory=lambda: Path(os.environ.get("FILMOGRAFO_BROWSE", "/volume1")))
+    # UDP echo for the connection test's packet-loss probe (same number as the HTTP port; 0 = any free port).
+    udp_port: int = field(default_factory=lambda: int(os.environ.get("FILMOGRAFO_UDP_PORT", "8484")))
 
     @property
     def db_path(self) -> Path:

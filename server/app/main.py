@@ -1,24 +1,25 @@
 """HTTP API. Media is only ever sent as the original file bytes (HTTP range requests)."""
 from __future__ import annotations
 
-import hmac
 import logging
 import mimetypes
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, library, scanner
+from . import admin, db, library, logbuffer, scanner, speedtest, store
+from .auth import api
 from .config import settings
 from .streaming import range_response
 from .tmdb import cached_image
+from .version import VERSION
 
 log = logging.getLogger("filmografo")
-VERSION = "1.0.0"
 
 MEDIA_TYPES = {
     ".mkv": "video/x-matroska", ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
@@ -32,27 +33,24 @@ SUB_TYPES = {"srt": "application/x-subrip", "ass": "text/x-ssa", "ssa": "text/x-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logbuffer.install()
     db.init(settings.db_path)
-    if not settings.token:
-        log.warning("FILMOGRAFO_TOKEN is empty: the API is open to the whole LAN")
+    store.init()
+    if not store.app_token():
+        log.warning("no app token set: the API is open to the whole LAN")
+    # FILMOGRAFO_SCAN_MINUTES=0 in the environment turns the scheduler off entirely (tests); otherwise the
+    # interval comes from the control panel's settings.
     if settings.scan_interval_min > 0:
         scanner.start_scheduler()
+    udp = await speedtest.start_udp_echo()
+    log.info("Filmografo %s started", VERSION)
     yield
+    if udp is not None:
+        udp.close()
 
 
 app = FastAPI(title="Filmografo", version=VERSION, lifespan=lifespan)
-
-
-def auth(request: Request, t: str | None = Query(default=None)) -> None:
-    if not settings.token:
-        return
-    header = request.headers.get("authorization", "")
-    given = header[7:] if header.lower().startswith("bearer ") else (t or "")
-    if not hmac.compare_digest(given.encode(), settings.token.encode()):
-        raise HTTPException(401, "token non valido")
-
-
-api = Depends(auth)
+app.include_router(speedtest.router)
 
 
 @app.get("/api/ping")
@@ -221,6 +219,19 @@ def create_list(body: ListIn):
     return {"id": lid, "name": name}
 
 
+@app.patch("/api/lists/{list_id}", dependencies=[api])
+def rename_list(list_id: int, body: ListIn):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "nome vuoto")
+    with db.connect() as con:
+        if con.execute("SELECT 1 FROM list WHERE name=? AND id<>?", (name, list_id)).fetchone():
+            raise HTTPException(409, "esiste già una lista con questo nome")
+        if con.execute("UPDATE list SET name=? WHERE id=?", (name, list_id)).rowcount == 0:
+            raise HTTPException(404, "lista non trovata")
+    return {"id": list_id, "name": name}
+
+
 @app.delete("/api/lists/{list_id}", dependencies=[api])
 def delete_list(list_id: int):
     if list_id == db.WATCHLIST_ID:
@@ -279,17 +290,28 @@ class MatchIn(BaseModel):
 @app.post("/api/items/{item_id}/match", dependencies=[api])
 def rematch(item_id: int, body: MatchIn):
     """Fix a wrong TMDB match: pin every file of the item to the given TMDB id."""
-    with db.connect() as con:
-        it = con.execute("SELECT type FROM item WHERE id=?", (item_id,)).fetchone()
-        if not it:
-            raise HTTPException(404, "non trovato")
-        if it["type"] == "show":
-            paths = [r["path"] for r in con.execute(
-                "SELECT f.path FROM file f JOIN item e ON e.id=f.item_id WHERE e.parent_id=?", (item_id,))]
-        else:
-            paths = [r["path"] for r in con.execute("SELECT path FROM file WHERE item_id=?", (item_id,))]
-        for p in paths:
-            con.execute("INSERT OR REPLACE INTO override(path, type, tmdb_id) VALUES (?,?,?)",
-                        (p, "show" if it["type"] in ("show", "episode") else "movie", body.tmdb_id))
-    n = scanner.rematch(paths)
+    n = scanner.set_match(item_id, body.tmdb_id)
+    if n is None:
+        raise HTTPException(404, "non trovato")
     return {"rematched": n}
+
+
+# ------------------------------------------------------------------ control panel
+app.include_router(admin.router)
+
+STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def revalidate_static(request: Request, call_next):
+    """The panel's files change with each server update: browsers must check (a cheap 304) before reusing them."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.get("/", include_in_schema=False)
+def panel():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})

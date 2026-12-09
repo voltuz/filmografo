@@ -18,5 +18,11 @@ ssh "$NAS" "cd $DEST && if [ ! -f .env ]; then
   printf 'FILMOGRAFO_TOKEN=%s\nTMDB_TOKEN=\nFILMOGRAFO_LANGUAGE=it-IT\nFILMOGRAFO_SCAN_MINUTES=15\n' \"\$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')\" > .env
   chmod 600 .env; echo '→ created .env with a new token'; fi"
 
+# Consistent copy of the database before every update (keeps the last 5). Skipped on the first deploy.
+echo "→ backing up the database"
+ssh "$NAS" "cd $DEST && if $DOCKER ps -q --filter name=^filmografo\$ | grep -q .; then
+  $DOCKER exec filmografo python -c \"import sqlite3,time; s=sqlite3.connect('/data/filmografo.db'); d=sqlite3.connect('/data/backup-'+time.strftime('%Y%m%d-%H%M%S')+'.db'); s.backup(d); d.close()\" \
+    && ls -1t data/backup-*.db | tail -n +6 | xargs -r sudo -n rm -f; ls -1t data/backup-*.db | head -1; fi"
+
 echo "→ building and starting"
 ssh "$NAS" "cd $DEST && $DOCKER compose up -d --build 2>&1 | tail -5 && $DOCKER ps --filter name=filmografo --format '{{.Names}}  {{.Status}}'"

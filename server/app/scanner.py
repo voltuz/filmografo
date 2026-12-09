@@ -8,8 +8,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, naming, probe
-from .config import settings
+from . import db, naming, probe, store
 from .tmdb import TMDB, client as tmdb_client
 
 log = logging.getLogger("filmografo.scan")
@@ -30,6 +29,10 @@ class ScanStatus:
     new_movies: int = 0
     new_shows: int = 0
     new_episodes: int = 0
+    files_total: int = 0  # video files found in discovery: files_seen / files_total is the progress
+    full: bool = False
+    library: str | None = None  # path, when only one folder is scanned
+    next_at: float | None = None  # next automatic scan
 
 
 status = ScanStatus()
@@ -180,43 +183,70 @@ class Matcher:
 
 
 # ---------------------------------------------------------------- scan
-def scan(full: bool = False) -> None:
+def scan(full: bool = False, library_id: str | None = None, trigger: str = "manual") -> None:
+    """Scan every enabled folder, or just one (library_id). Returns at once if a scan is already running."""
     if not _lock.acquire(blocking=False):
         log.info("scan already running")
         return
+    lib = store.library(library_id) if library_id else None
     try:
         status.running, status.started_at, status.errors = True, time.time(), []
-        status.files_seen = status.files_probed = 0
+        status.files_seen = status.files_probed = status.files_total = 0
         status.new_movies = status.new_shows = status.new_episodes = 0
+        status.full, status.library = full, lib["path"] if lib else None
         status.scan_id += 1
-        _scan(full)
+        log.info("scan started (%s%s%s)", trigger, ", full" if full else "", f", {lib['path']}" if lib else "")
+        _scan(full, [lib] if lib else None)
         _count_new(status.started_at)
     except Exception as e:  # keep the scheduler alive
         log.exception("scan failed")
         status.errors.append(f"scan: {e}")
     finally:
         status.running, status.finished_at, status.phase = False, time.time(), "idle"
+        _log_scan(trigger)
         _lock.release()
 
 
-def _scan(full: bool) -> None:
+def _log_scan(trigger: str) -> None:
+    try:
+        with db.connect() as con:
+            con.execute(
+                "INSERT INTO scan_log(started_at, finished_at, trigger, full, library, files_seen, files_probed, "
+                "new_movies, new_shows, new_episodes, errors) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (status.started_at, status.finished_at, trigger, int(status.full), status.library, status.files_seen,
+                 status.files_probed, status.new_movies, status.new_shows, status.new_episodes,
+                 db.dumps(status.errors[:50])))
+            con.execute("DELETE FROM scan_log WHERE id NOT IN (SELECT id FROM scan_log ORDER BY id DESC LIMIT 200)")
+    except Exception:
+        log.exception("could not record the scan")
+
+
+def _healthy(root: Path) -> bool:
+    try:
+        return root.is_dir() and any(True for _ in root.iterdir())
+    except OSError:
+        return False
+
+
+def _scan(full: bool, only: list[dict] | None = None) -> None:
     tmdb = tmdb_client()
     work: list[tuple[str, Path, Path | None]] = []
     healthy_roots: list[Path] = []
     status.phase = "discovery"
-    for root in settings.movie_roots:
-        if root.is_dir() and any(True for _ in root.iterdir()):
-            healthy_roots.append(root)
+    libs = only if only is not None else [lib for lib in store.libraries() if lib["enabled"]]
+    for lib in libs:
+        root = Path(lib["path"])
+        if not _healthy(root):
+            # A folder that is offline or empty (unmounted share, NAS still booting) must not hide the library.
+            log.warning("folder %s missing or empty; skipping", root)
+            continue
+        healthy_roots.append(root)
+        if lib["kind"] == "movies":
             # A season pack dropped into the movie folder is still a show.
             work += [("episode" if naming.looks_like_episode(p) else "movie", p, f) for p, f in discover_movies(root)]
         else:
-            log.warning("movie root %s missing or empty; skipping", root)
-    for root in settings.show_roots:
-        if root.is_dir() and any(True for _ in root.iterdir()):
-            healthy_roots.append(root)
             work += [("episode", p, f) for p, f in discover_episodes(root)]
-        else:
-            log.warning("show root %s missing or empty; skipping", root)
+    status.files_total = len(work)
 
     status.phase = "probing"
     matcher = Matcher(tmdb)
@@ -249,11 +279,23 @@ def _scan(full: bool) -> None:
             status.errors.append(f"{path.name}: {e}")
 
     status.phase = "cleanup"
+    # A file under none of the enabled folders (reachable or not) belongs to a folder that was removed or
+    # disabled, so its title disappears. Offline folders are still "configured": their titles stay.
+    configured = [_prefix(p) for p in store.roots(enabled_only=True)]
+    healthy = [_prefix(p) for p in healthy_roots]
     with db.connect() as con:
         for r in con.execute("SELECT id, path FROM file WHERE missing=0").fetchall():
-            if r["path"] not in seen and any(r["path"].startswith(str(root)) for root in healthy_roots):
+            if r["path"] in seen:
+                continue
+            under_scanned = any(r["path"].startswith(p) for p in healthy)
+            orphan = only is None and not any(r["path"].startswith(p) for p in configured)
+            if under_scanned or orphan:
                 con.execute("UPDATE file SET missing=1 WHERE id=?", (r["id"],))
     log.info("scan done: %d files, %d probed, %d errors", status.files_seen, status.files_probed, len(status.errors))
+
+
+def _prefix(root: Path) -> str:
+    return str(root).rstrip("/\\") + os.sep
 
 
 def _count_new(since: float) -> None:
@@ -313,33 +355,75 @@ def _store_sidecars(con, file_id: int, video: Path) -> None:
             (file_id, str(sub), lang, int(forced), int(sdh), sub.suffix.lower().lstrip(".")))
 
 
+def item_paths(con, item_id: int) -> list[str]:
+    """Every file of a film/episode, or of all the episodes of a series."""
+    it = con.execute("SELECT type FROM item WHERE id=?", (item_id,)).fetchone()
+    if not it:
+        return []
+    if it["type"] == "show":
+        return [r["path"] for r in con.execute(
+            "SELECT f.path FROM file f JOIN item e ON e.id=f.item_id WHERE e.parent_id=?", (item_id,))]
+    return [r["path"] for r in con.execute("SELECT path FROM file WHERE item_id=?", (item_id,))]
+
+
+def set_match(item_id: int, tmdb_id: int) -> int | None:
+    """Fix a wrong TMDB match: pin every file of the item to the given TMDB id. None if the item doesn't exist."""
+    with db.connect() as con:
+        it = con.execute("SELECT type FROM item WHERE id=?", (item_id,)).fetchone()
+        if not it:
+            return None
+        paths = item_paths(con, item_id)
+        for p in paths:
+            con.execute("INSERT OR REPLACE INTO override(path, type, tmdb_id) VALUES (?,?,?)",
+                        (p, "show" if it["type"] in ("show", "episode") else "movie", tmdb_id))
+    return rematch(paths)
+
+
 def rematch(paths: list[str]) -> int:
-    """Re-run matching (not probing) for specific files, e.g. after a manual override."""
+    """Re-run matching (not probing) for specific files, e.g. after a manual override.
+
+    Uses a fresh TMDB lookup, so it also refreshes the metadata of the items involved."""
     with _lock:
         matcher = Matcher(tmdb_client())
         with db.connect() as con:
             rows = {r["path"]: r for r in con.execute(
                 f"SELECT id, path, item_id FROM file WHERE path IN ({','.join('?' * len(paths))})", paths)} if paths else {}
-        movie_roots = [str(r) for r in settings.movie_roots]
+        movie_roots = [_prefix(r) for r in store.roots("movies", enabled_only=False)]
+        show_roots = [_prefix(r) for r in store.roots("shows", enabled_only=False)]
         done = 0
         for p, row in rows.items():
             path = Path(p)
+            try:
+                st = path.stat()
+            except OSError:
+                continue  # file gone: nothing to match
             is_movie = any(p.startswith(r) for r in movie_roots)
-            root = next((Path(r) for r in (movie_roots if is_movie else map(str, settings.show_roots))
-                         if p.startswith(r)), path.parent)
+            root = next((Path(r) for r in (movie_roots if is_movie else show_roots) if p.startswith(r)), path.parent)
             rel = path.relative_to(root).parts
             folder = root / rel[0] if len(rel) > 1 else (None if is_movie else root)
             kind = "movie" if is_movie and not naming.looks_like_episode(path) else "episode"
-            _process(kind, path, folder, path.stat(), row, probe_needed=False, matcher=matcher)
+            _process(kind, path, folder, st, row, probe_needed=False, matcher=matcher)
             done += 1
         return done
 
 
 # ---------------------------------------------------------------- scheduler
 def start_scheduler() -> None:
+    """Scan at start, then every `scan_minutes` (0 = only on request). A changed interval applies at once."""
     def loop():
+        if store.scan_minutes() > 0:
+            scan(trigger="auto")
         while True:
-            scan()
-            time.sleep(max(1, settings.scan_interval_min) * 60)
+            store.changed.clear()
+            minutes = store.scan_minutes()
+            if minutes <= 0:
+                status.next_at = None
+                store.changed.wait()
+                continue
+            status.next_at = (status.finished_at or time.time()) + minutes * 60
+            wait = status.next_at - time.time()
+            if wait > 0 and store.changed.wait(wait):
+                continue  # settings changed: work out the next time again
+            scan(trigger="auto")
 
     threading.Thread(target=loop, name="scanner", daemon=True).start()

@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from functools import lru_cache
 from pathlib import Path
 
 import httpx
@@ -95,6 +94,33 @@ class TMDB:
             if results:
                 return results[0]["id"]  # TMDB's relevance order, not popularity
         return None
+
+    def search(self, kind: str, query: str, year: int | None = None) -> list[dict]:
+        """Candidates for the control panel's "fix match" dialog."""
+        path, year_param, date_key = (("/search/movie", "year", "release_date") if kind == "movie"
+                                      else ("/search/tv", "first_air_date_year", "first_air_date"))
+        results = self._results(path, query, **({year_param: year} if year else {}))
+        return [{
+            "id": r["id"],
+            "title": r.get("title") or r.get("name"),
+            "original_title": r.get("original_title") or r.get("original_name"),
+            "year": _year(r.get(date_key)),
+            "overview": r.get("overview"),
+            "poster": f"{IMG}/w185{r['poster_path']}" if r.get("poster_path") else None,
+        } for r in results]
+
+    def test(self) -> tuple[bool, str]:
+        if not self.enabled:
+            return False, "nessun token impostato"
+        try:
+            r = self._client.get("/configuration")
+        except httpx.HTTPError as e:
+            return False, f"TMDB non raggiungibile: {e}"
+        if r.status_code == 401:
+            return False, "token non valido"
+        if r.status_code != 200:
+            return False, f"risposta inattesa ({r.status_code})"
+        return True, "connessione riuscita"
 
     def _results(self, path: str, title: str, **extra) -> list[dict]:
         if not title:
@@ -219,9 +245,19 @@ def _cast(d: dict) -> list[dict]:
     ]
 
 
-@lru_cache(maxsize=1)
+_client: tuple[tuple[str, str], TMDB] | None = None
+_client_lock = threading.Lock()
+
+
 def client() -> TMDB:
-    return TMDB(settings.tmdb_token, settings.language)
+    """Shared client for the current token and language (both can change from the control panel)."""
+    global _client
+    from . import store  # store imports config only; imported here to keep tmdb importable on its own
+    key = (store.tmdb_token(), store.language())
+    with _client_lock:
+        if _client is None or _client[0] != key:
+            _client = (key, TMDB(*key))
+        return _client[1]
 
 
 def cached_image(kind: str, tmdb_path: str) -> Path | None:

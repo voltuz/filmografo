@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,13 +90,13 @@ fun SetupScreen(onDone: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(onReset: () -> Unit) {
+fun SettingsScreen(onReset: () -> Unit, onSpeedTest: () -> Unit) {
     val scroll = rememberScrollState()
-    MinimalScrolling(scroll) { SettingsBody(scroll, onReset) }
+    MinimalScrolling(scroll) { SettingsBody(scroll, onReset, onSpeedTest) }
 }
 
 @Composable
-private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onReset: () -> Unit) {
+private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onReset: () -> Unit, onSpeedTest: () -> Unit) {
     val p = Graph.prefs
     var dv7 by remember { mutableStateOf(p.dvProfile7) }
     var matchFps by remember { mutableStateOf(p.matchFrameRate) }
@@ -154,6 +155,20 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             }
             SkipChoice("Salto avanti", "Tasto → del telecomando e pulsante avanti del player", skipFwd) {
                 skipFwd = it; p.skipForwardS = it
+            }
+        }
+
+        Group("Rete") {
+            Tile(onSpeedTest, Modifier.fillMaxWidth(), focusedScale = 1.01f, container = pal.surfaceHigh) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Test della connessione", color = pal.text, style = MaterialTheme.typography.titleMedium)
+                        Text("Velocità, latenza e pacchetti persi verso il NAS, con i consigli per i file 4K",
+                            color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Outlined.NetworkCheck, null,
+                        tint = pal.accent, modifier = Modifier.size(26.dp))
+                }
             }
         }
 

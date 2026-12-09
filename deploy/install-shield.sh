@@ -12,7 +12,8 @@ APK="${APK:-$ROOT/client/app/build/outputs/apk/release/app-release.apk}"
 
 "$ADB" connect "$SHIELD:5555"
 "$ADB" -s "$SHIELD:5555" install -r "$APK"
-TOKEN=$(ssh -o BatchMode=yes "$NAS" 'sudo -n grep FILMOGRAFO_TOKEN /volume1/docker/filmografo/.env | cut -d= -f2' 2>/dev/null)
+# The control panel can regenerate the token: data/app_token always has the current one (.env only the first).
+TOKEN=$(ssh -o BatchMode=yes "$NAS" 'cd /volume1/docker/filmografo && { sudo -n cat data/app_token 2>/dev/null || sudo -n grep FILMOGRAFO_TOKEN .env | cut -d= -f2; }' 2>/dev/null)
 # The token is only accepted on first launch (while the app is not configured yet).
 "$ADB" -s "$SHIELD:5555" shell am start -n it.filmografo.tv/.MainActivity \
   --es fg_server "http://$NAS_HOST:8484" --es fg_token "$TOKEN" >/dev/null

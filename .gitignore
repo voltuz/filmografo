@@ -3,7 +3,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-data/
+# Server runtime data (database, images) if run from the repo. Anchored: "data/" alone also matched the
+# app's source package client/.../tv/data/.
+/data/
+server/data/
 client/.gradle/
 client/build/
 client/app/build/

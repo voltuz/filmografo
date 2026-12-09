@@ -154,7 +154,8 @@ private fun AppContent() {
             tab("collections") { CollectionsScreen(nav) }
             tab("lists") { ListsScreen(nav) }
             tab("search") { SearchScreen(nav) }
-            tab("settings") { SettingsScreen(onReset = { configured = false }) }
+            tab("settings") { SettingsScreen(onReset = { configured = false }, onSpeedTest = { navController.navigate("speedtest") }) }
+            composable("speedtest") { SpeedTestScreen() }
             composable("collection/{id}") { CollectionScreen(nav, it.arguments?.getString("id").orEmpty()) }
             composable("list/{id}") { ListScreen(nav, it.arguments?.getString("id")?.toLongOrNull() ?: 1L) }
             composable("item/{id}") { DetailScreen(nav, it.arguments?.getString("id")!!.toLong()) }

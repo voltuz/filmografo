@@ -93,6 +93,35 @@ CREATE TABLE IF NOT EXISTS override(
     type    TEXT NOT NULL,
     tmdb_id INTEGER NOT NULL
 );
+
+-- Settings changed from the control panel (JSON values). The .env only seeds them.
+CREATE TABLE IF NOT EXISTS setting(
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS speedtest(
+    id      TEXT PRIMARY KEY,
+    time    REAL NOT NULL,
+    client  TEXT NOT NULL,
+    device  TEXT,
+    report  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scan_log(
+    id           INTEGER PRIMARY KEY,
+    started_at   REAL NOT NULL,
+    finished_at  REAL NOT NULL,
+    trigger      TEXT NOT NULL,
+    full         INTEGER NOT NULL DEFAULT 0,
+    library      TEXT,
+    files_seen   INTEGER NOT NULL DEFAULT 0,
+    files_probed INTEGER NOT NULL DEFAULT 0,
+    new_movies   INTEGER NOT NULL DEFAULT 0,
+    new_shows    INTEGER NOT NULL DEFAULT 0,
+    new_episodes INTEGER NOT NULL DEFAULT 0,
+    errors       TEXT NOT NULL DEFAULT '[]'
+);
 """
 
 WATCHLIST_ID = 1

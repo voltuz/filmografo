@@ -84,28 +84,31 @@ NAS=USER@NAS_IP bash deploy/deploy.sh
 ```
 
 This copies `server/` and `deploy/docker-compose.yml` to `/volume1/docker/filmografo/`, creates
-`.env` with a random `FILMOGRAFO_TOKEN` on the first run, builds the image and starts the container on
-port **8484**. Run the same command to update.
+`.env` with a random `FILMOGRAFO_TOKEN` on the first run, backs up the database (`data/backup-*.db`, last 5
+kept), builds the image and starts the container on port **8484**. Run the same command to update.
 
-Then edit `/volume1/docker/filmografo/.env` on the NAS (see [`deploy/.env.example`](deploy/.env.example)):
+The whole of `/volume1` is mounted **read-only** (at the same path as in DSM): the server can browse your
+shared folders but never writes to them.
 
-- `TMDB_TOKEN=` your TMDB *API Read Access Token*
-- `MOVIES_DIR` / `SHOWS_DIR` if your library folders differ from the defaults
+### Control panel
 
-…and recreate the container so it reads the new values:
+Open **http://NAS_IP:8484** in any browser on the home network. The first visit asks you to choose a
+password; after that the browser stays signed in for 30 days.
 
-```bash
-ssh USER@NAS_IP "cd /volume1/docker/filmografo && sudo /usr/local/bin/docker compose up -d --force-recreate"
-```
+| Section | What you can do |
+|---|---|
+| **Panoramica** | what's playing now, library numbers, last/next scan, free space, recently added and watched |
+| **Cartelle** | add library folders with a folder picker (each one *Film* or *Serie TV*), switch them off, scan one, remove |
+| **Scansioni** | quick or full scan with live progress, automatic interval, history with errors |
+| **Libreria** | every title with filters (*non riconosciuti*, *file mancanti*); files and tracks; fix a match by searching TMDB; refresh metadata; mark watched; reset progress; forget missing files |
+| **Liste** | create, rename, delete lists, remove titles |
+| **Connessione** | connection test from the browser, and the history of every test (the Shield's too) |
+| **Impostazioni** | TMDB token (with a test), metadata language, scan interval, the Shield's token (show / regenerate), panel password |
+| **Manutenzione** | live server log, database backup download, image cache, restart the server |
 
-The first scan starts immediately (about 1 minute for ~100 files), then every 15 minutes.
-Check it with:
-
-```bash
-curl -H "Authorization: Bearer $TOKEN" http://NAS_IP:8484/api/scan
-```
-
-Folders are mounted **read-only**. The server never writes to your library.
+Settings take effect immediately. `.env` only seeds them on the very first start (`MOVIES_DIR` /
+`SHOWS_DIR` there become the first two folders); after that the panel owns them. Put the TMDB *API Read
+Access Token* in Impostazioni → Metadati.
 
 ## 2. Build the Shield app
 
@@ -172,6 +175,13 @@ the direction.
 The Audio and Sottotitoli panels label every track with what the NAS found in the file
 (e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title.
 
+**Test della connessione** (Impostazioni → Rete): about 25 s between the Shield and the NAS. It measures
+download on one connection like playback (average and slowest second), upload, latency and jitter at rest
+and under load, packet loss (UDP packets echoed on port 8484/udp), Wi-Fi signal/band/link speed, and how fast
+the NAS disk reads. It ends with plain-language advice, compared against the heaviest file in your library.
+The same test runs from a browser in the control panel (there, losses come from TCP retransmissions:
+browsers can't send UDP).
+
 **Impostazioni** (settings): theme, Dolby Vision P7 as Dolby Vision or as HDR10 base layer,
 refresh-rate matching on/off, stats on/off, subtitle size, skip back / forward length (5–60 s),
 change server (asks for a second press).
@@ -190,15 +200,9 @@ Film/Movie.2019.it.srt / Movie.2019.ita.forced.srt          ← sidecar subtitle
 
 ### Fixing a wrong match
 
-Find the TMDB id on themoviedb.org (the number in `/movie/12104-…`), the Filmografo item id from
-`/api/search?q=…`, then:
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"tmdb_id": 12104}' http://NAS_IP:8484/api/items/ITEM_ID/match
-```
-
-The override is stored in the database and survives rescans.
+Control panel → **Libreria** → open the title → **Correggi abbinamento**, search TMDB and pick the right
+one. The choice is stored in the database and survives rescans. (Scripted: `POST /api/items/ITEM_ID/match`
+with `{"tmdb_id": 12104}`.)
 
 ## API
 
@@ -217,6 +221,7 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |
 | `GET /api/search?q=` · `POST /api/items/{id}/match` | |
 | `POST /api/scan[?full=true]` → `scan_id` · `GET /api/scan` | rescan; when `scan_id` is done, `new_movies` / `new_shows` / `new_episodes` count what it added |
+| `/api/admin/*` | the control panel's API (session cookie, or the same Bearer token) |
 
 ## Development
 
@@ -244,4 +249,9 @@ both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client
 - **The app says it can't reach the server.** Check `http://NAS_IP:8484/api/ping` from a browser, then
   Impostazioni → *Cambia server*.
 - **The receiver shows PCM for a DTS-HD film.** Expected, see *Audio output on the Shield*.
-- **Titles have no posters.** `TMDB_TOKEN` is missing or the container wasn't recreated after setting it.
+- **Titles have no posters.** No TMDB token: control panel → Impostazioni → Metadati, then *Prova*.
+- **Forgot the panel password.** On the NAS, clear it and restart; the next visit asks for a new one:
+  ```bash
+  sudo /usr/local/bin/docker exec filmografo python -c "import sqlite3; c=sqlite3.connect('/data/filmografo.db'); c.execute(\"UPDATE setting SET value='null' WHERE key='panel_hash'\"); c.commit()"
+  sudo /usr/local/bin/docker restart filmografo
+  ```

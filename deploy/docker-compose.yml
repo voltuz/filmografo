@@ -7,14 +7,18 @@ services:
     restart: unless-stopped
     ports:
       - "8484:8484"
+      - "8484:8484/udp"  # connection test: packet-loss probe from the Shield
     env_file: .env
     environment:
-      FILMOGRAFO_MOVIES: /media/movies
-      FILMOGRAFO_SHOWS: /media/tv
+      # The library folders are chosen in the control panel (http://NAS_IP:8484). These two only seed it on
+      # the first start, and tell it where the old /media/movies and /media/tv mounts pointed.
+      FILMOGRAFO_MOVIES: "${MOVIES_DIR:-/volume1/lilnas/Film}"
+      FILMOGRAFO_SHOWS: "${SHOWS_DIR:-/volume1/lilnas/TV Series}"
+      FILMOGRAFO_BROWSE: /volume1
       FILMOGRAFO_DATA: /data
     volumes:
-      # Library folders on the NAS, mounted read-only. Override in .env (MOVIES_DIR / SHOWS_DIR).
-      - "${MOVIES_DIR:-/volume1/lilnas/Film}:/media/movies:ro"
-      - "${SHOWS_DIR:-/volume1/lilnas/TV Series}:/media/tv:ro"
+      # The whole NAS volume, read-only and at the same path as in DSM, so the panel's folder picker can
+      # offer any shared folder. The server can never change or delete anything there.
+      - /volume1:/volume1:ro
       - ./data:/data
     mem_limit: 768m
