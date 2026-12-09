@@ -3,10 +3,12 @@ package it.filmografo.tv.player
 import android.content.Context
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
@@ -14,6 +16,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.common.util.CodecSpecificDataUtil
@@ -24,10 +27,26 @@ import androidx.media3.common.util.CodecSpecificDataUtil
  * through nor decode.
  */
 @UnstableApi
-class FilmografoRenderersFactory(context: Context, private val dvProfile7: Boolean) : DefaultRenderersFactory(context) {
+class FilmografoRenderersFactory(
+    context: Context,
+    private val dvProfile7: Boolean,
+    private val subtitleDelay: SubtitleDelay,
+) : DefaultRenderersFactory(context) {
     init {
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
         setEnableDecoderFallback(true)
+    }
+
+    override fun buildTextRenderers(
+        context: Context,
+        output: TextOutput,
+        outputLooper: Looper,
+        extensionRendererMode: Int,
+        out: ArrayList<Renderer>,
+    ) {
+        val built = ArrayList<Renderer>()
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, built)
+        built.mapTo(out) { DelayedTextRenderer(it, subtitleDelay) }
     }
 
     override fun buildAudioSink(
@@ -55,6 +74,25 @@ class FilmografoRenderersFactory(context: Context, private val dvProfile7: Boole
             .setEventListener(eventListener)
             .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
         out.add(DolbyVisionAwareVideoRenderer(context, builder, dvProfile7))
+    }
+}
+
+/** Subtitle delay chosen in the player: written on the main thread, read on the playback thread. */
+class SubtitleDelay {
+    /** Positive: subtitles later; negative: earlier. */
+    @Volatile var us: Long = 0
+}
+
+/**
+ * Shifts subtitles in time without touching audio or video: the text renderer is told the playhead is
+ * `delay` earlier than it is, so a line timed at T shows at T + delay. Works for every subtitle kind
+ * (SRT/ASS/VTT, PGS, VobSub) since they all go through the text renderer. The renderer reads subtitle
+ * samples ahead of the playhead, so negative delays work for anything already buffered.
+ */
+@UnstableApi
+class DelayedTextRenderer(renderer: Renderer, private val delay: SubtitleDelay) : ForwardingRenderer(renderer) {
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        super.render(positionUs - delay.us, elapsedRealtimeUs)
     }
 }
 

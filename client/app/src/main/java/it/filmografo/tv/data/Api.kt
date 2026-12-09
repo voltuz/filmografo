@@ -55,6 +55,13 @@ class Prefs(context: Context) {
         get() = sp.getInt("skip_fwd", 30)
         set(v) = sp.edit().putInt("skip_fwd", v).apply()
 
+    /** Subtitle delay set in the player for one video file (ms, positive = later). 0 is not stored. */
+    fun subDelayMs(fileId: Long): Long = sp.getLong("sub_delay_$fileId", 0L)
+    fun setSubDelayMs(fileId: Long, ms: Long) {
+        if (ms == 0L) sp.edit().remove("sub_delay_$fileId").apply()
+        else sp.edit().putLong("sub_delay_$fileId", ms).apply()
+    }
+
     companion object {
         /** No built-in address: it comes from the setup screen or from deploy/install-shield.sh. */
         const val DEFAULT_SERVER = ""

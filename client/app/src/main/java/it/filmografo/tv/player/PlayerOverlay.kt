@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Replay5
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Subtitles
@@ -119,6 +121,19 @@ class PlayerUi {
     /** The panel that was open last: focus returns to its button when it closes. */
     var lastSheet by mutableStateOf<String?>(null)
     var options by mutableStateOf<List<TrackOption>>(emptyList())
+
+    /** Subtitle delay of the current file, ms (positive = later). */
+    var subDelayMs by mutableLongStateOf(0L)
+    /** The subtitle sync bar is open (Left/Right adjust the delay). */
+    var syncing by mutableStateOf(false)
+    /** In the sync bar, the Azzera button is highlighted instead of the value. */
+    var syncOnReset by mutableStateOf(false)
+}
+
+/** "+0,3 s", "−1,5 s", "0,0 s": Italian decimal comma, real minus sign. */
+fun formatSubDelay(ms: Long): String {
+    val v = "%.1f".format(java.util.Locale.ITALY, kotlin.math.abs(ms) / 1000.0)
+    return when { ms > 0 -> "+$v s"; ms < 0 -> "−$v s"; else -> "$v s" }
 }
 
 interface PlayerActions {
@@ -143,7 +158,7 @@ fun PlayerOverlay(ui: PlayerUi, actions: PlayerActions) {
                 Text(it, color = pal.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (ui.showStats && ui.stats.isNotEmpty() && ui.sheet == null) StatsPanel(ui, Modifier.align(Alignment.TopEnd))
+        if (ui.showStats && ui.stats.isNotEmpty() && ui.sheet == null && !ui.syncing) StatsPanel(ui, Modifier.align(Alignment.TopEnd))
 
         AnimatedVisibility(ui.controls && ui.upNext == null && !ui.loading, enter = fadeIn(), exit = fadeOut()) {
             Controls(ui, actions)
@@ -153,6 +168,58 @@ fun PlayerOverlay(ui: PlayerUi, actions: PlayerActions) {
             TrackSheet(ui)
         }
         ui.upNext?.let { UpNextCard(it, ui.countdown, actions, Modifier.align(Alignment.BottomEnd)) }
+        AnimatedVisibility(ui.syncing && ui.upNext == null, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+            SyncBar(ui)
+        }
+    }
+}
+
+/**
+ * Subtitle delay, at the top so the subtitles stay visible below while you adjust. Keys are handled by
+ * PlayerActivity (nothing here takes focus): Left/Right adjust, Down/Up move between value and Azzera.
+ */
+@Composable
+private fun SyncBar(ui: PlayerUi) {
+    val ms = ui.subDelayMs
+    Column(
+        Modifier.padding(top = 36.dp).width(420.dp).background(pal.surface.copy(alpha = 0.96f), CardShape)
+            .padding(horizontal = 26.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Ritardo sottotitoli", color = pal.muted, fontFamily = Sans, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        // The value: highlighted (accent ring) when Left/Right adjust it.
+        val onValue = !ui.syncOnReset
+        Row(
+            Modifier.background(if (onValue) pal.surfaceHigh else Color.Transparent, PillShape)
+                .then(if (onValue) Modifier.border(2.dp, pal.accent, PillShape) else Modifier)
+                .padding(horizontal = 22.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("◀", color = pal.text.copy(alpha = if (onValue) 0.8f else 0.3f), fontSize = 18.sp)
+            Text(formatSubDelay(ms), color = pal.text, style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(horizontal = 22.dp))
+            Text("▶", color = pal.text.copy(alpha = if (onValue) 0.8f else 0.3f), fontSize = 18.sp)
+        }
+        Text(
+            when { ms > 0 -> "sottotitoli dopo"; ms < 0 -> "sottotitoli prima"; else -> "nessun ritardo" },
+            color = pal.muted, fontFamily = Sans, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        // Azzera: drawn like a PillButton, focused look when highlighted; dimmed when there is nothing to reset.
+        val onReset = ui.syncOnReset
+        Row(
+            Modifier.background(if (onReset) pal.accent else pal.surfaceHigh, PillShape)
+                .padding(horizontal = 20.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val c = when { onReset -> pal.onAccent; ms == 0L -> pal.text.copy(alpha = 0.4f); else -> pal.text }
+            Icon(Icons.Default.RestartAlt, null, tint = c, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Azzera", color = c, style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("◀ ▶ regola  ·  ▼ Azzera  ·  OK fatto", color = pal.muted, fontFamily = Sans, fontSize = 12.sp)
     }
 }
 
@@ -217,9 +284,13 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
         androidx.compose.runtime.withFrameNanos { }
         if (ui.timelineOnly) tryFocus(timelineFocus) else tryFocus(playFocus)
     }
-    // Panel closed: back to the button that opened it.
+    // Panel closed: back to the button that opened it. Only on a real close: when the controls (re)open, sheet is
+    // already null and focus must stay on Play / the timeline.
+    var sheetWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(ui.sheet) {
-        if (ui.sheet != null) return@LaunchedEffect
+        if (ui.sheet != null) { sheetWasOpen = true; return@LaunchedEffect }
+        if (!sheetWasOpen) return@LaunchedEffect
+        sheetWasOpen = false
         kotlinx.coroutines.delay(150) // let the panel start sliding out, or its removal resets focus
         when (ui.lastSheet) {
             "audio" -> tryFocus(audioFocus); "subs" -> tryFocus(subsFocus)
@@ -323,7 +394,8 @@ private fun TrackSheet(ui: PlayerUi) {
         // The list clips its items: keep the margins inside it, so the focused row's glow isn't cut off.
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 28.dp)) {
-            itemsIndexed(ui.options) { i, o ->
+            // Stable keys: when the sync rows appear above, focus stays on the row you chose, not on its old index.
+            itemsIndexed(ui.options, key = { i, o -> "${o.title}|${o.detail}|" + ui.options.take(i).count { it.title == o.title && it.detail == o.detail } }) { i, o ->
                 val fr = when { i == selectedIndex -> focus; i == 0 -> firstRow; else -> null }
                 Tile({ o.apply() }, Modifier.fillMaxWidth().let { if (fr != null) it.focusRequester(fr) else it },
                     focusedScale = 1.02f, container = if (o.selected) pal.surfaceHigh else pal.surface) {
@@ -344,7 +416,7 @@ private fun TrackSheet(ui: PlayerUi) {
         // This also re-runs while the panel slides out (sheet == null): don't touch focus then.
         if (ui.sheet == null) return@LaunchedEffect
         ui.lastSheet = ui.sheet
-        listState.scrollToItem((selectedIndex - 2).coerceAtLeast(0))
+        listState.scrollToItem(if (selectedIndex <= 4) 0 else selectedIndex - 2)
         androidx.compose.runtime.withFrameNanos { }
         if (!tryFocus(focus)) tryFocus(firstRow)
     }

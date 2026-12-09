@@ -92,7 +92,8 @@
 - **Home:** Continua a guardare, Da vedere (watchlist), recently added, Criterion row, director rows.
   Also Film / Serie TV grids, Collezioni (Criterion, saga, director, genre, decade), custom lists, search.
 - **Playback:** resume, watched state (≥ 92 %), Up Next countdown for episodes, output refresh rate
-  switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), stats panel.
+  switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), subtitle delay (remembered per
+  file), stats panel.
 - **Track rules:** original-language audio (from TMDB) in the best quality available, Italian subtitles
   (Italian films: Italian audio + forced Italian subtitles only). Choices you make in the player are
   remembered per title.
@@ -237,6 +238,11 @@ the direction.
 
 The Audio and Sottotitoli panels label every track with what the NAS found in the file
 (e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title.
+
+**Subtitles out of sync?** Sottotitoli → **Sincronizzazione** opens a small bar at the top of the screen
+while the film keeps playing: Left/Right move the subtitles earlier/later by 0.1 s (hold for 0.5 s steps),
+Down then OK on **Azzera** resets to 0, OK or Back closes. The delay is remembered for that file; the panel
+also has an *Azzera ritardo* row while a delay is set. It works for every subtitle kind, PGS included.
 
 **Test della connessione** (Impostazioni → Rete): about 25 s between the Shield and the NAS. It measures
 download on one connection like playback (average and slowest second), upload, latency and jitter at rest

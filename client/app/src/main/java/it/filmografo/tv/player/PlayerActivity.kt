@@ -62,6 +62,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private const val UP_NEXT_SECONDS = 15
         private const val AUTO = "auto"
         private const val CONTROLS_TIMEOUT_MS = 5000L
+        private const val MAX_SUB_DELAY_MS = 60_000L
+        private const val SYNC_REPEAT_MS = 125L
     }
 
     private val ui = PlayerUi()
@@ -79,6 +81,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var upNextStartedAt = 0L
     private var loopJob: Job? = null
     private val stats = StatsCollector()
+    private val subtitleDelay = SubtitleDelay()
+    private var lastSyncRepeat = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,7 +127,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             .setTargetBufferBytes(192 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        player = ExoPlayer.Builder(this, FilmografoRenderersFactory(this, Graph.prefs.dvProfile7))
+        player = ExoPlayer.Builder(this, FilmografoRenderersFactory(this, Graph.prefs.dvProfile7, subtitleDelay))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setTrackSelector(DefaultTrackSelector(this))
             .setLoadControl(loadControl)
@@ -162,6 +166,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         upNextCancelled = false
         upNextAtMs = computeUpNextAt(d, f)
         stats.reset(f.info)
+        ui.syncing = false
+        setSubDelay(Graph.prefs.subDelayMs(f.id), save = false)
 
         if (Graph.prefs.matchFrameRate && DisplayModes.switchTo(this, f.info.video?.fps)) {
             delay(1500) // let the TV and the receiver re-lock before audio starts
@@ -240,7 +246,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 }
                 val next = detail?.next
                 if (next != null && !upNextCancelled && player.currentPosition >= upNextAtMs) {
-                    if (ui.upNext == null) { ui.upNext = next; upNextStartedAt = System.currentTimeMillis() }
+                    if (ui.upNext == null) { ui.upNext = next; ui.syncing = false; upNextStartedAt = System.currentTimeMillis() }
                     val left = UP_NEXT_SECONDS - ((System.currentTimeMillis() - upNextStartedAt) / 1000).toInt()
                     ui.countdown = left.coerceAtLeast(0)
                     if (left <= 0) { playNext(); }
@@ -338,6 +344,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(Graph.prefs.skipForwardS * 1000L); showTimelineIfHidden(); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-Graph.prefs.skipBackS * 1000L); showTimelineIfHidden(); return true }
         }
+        if (ui.syncing) { syncKey(event); return true }
         if (ui.sheet != null) {
             if (code == KeyEvent.KEYCODE_BACK) { if (!down) { ui.sheet = null; touched() }; return true }
             return super.dispatchKeyEvent(event)
@@ -361,9 +368,52 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         return super.dispatchKeyEvent(event)
     }
 
+    // ---------------------------------------------------------------- subtitle delay
+    /** Sync bar keys. On the value: Left/Right adjust, Down goes to Azzera, OK closes. On Azzera: OK resets, Up goes back. */
+    private fun syncKey(event: KeyEvent) {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) ui.syncing = false; return }
+        if (event.action != KeyEvent.ACTION_DOWN) return
+        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (ui.syncOnReset) {
+            when {
+                ok && event.repeatCount == 0 -> { setSubDelay(0); ui.syncOnReset = false }
+                code == KeyEvent.KEYCODE_DPAD_UP -> ui.syncOnReset = false
+            }
+            return
+        }
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                // Held: a steady pace, not the remote's raw repeat rate; after about a second, bigger steps.
+                if (event.repeatCount > 0 && now - lastSyncRepeat < SYNC_REPEAT_MS) return
+                lastSyncRepeat = now
+                val step = if (event.repeatCount >= 8) 500L else 100L
+                setSubDelay(ui.subDelayMs + if (code == KeyEvent.KEYCODE_DPAD_RIGHT) step else -step)
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> ui.syncOnReset = true
+            else -> if (ok && event.repeatCount == 0) ui.syncing = false
+        }
+    }
+
+    private fun setSubDelay(ms: Long, save: Boolean = true) {
+        val v = ms.coerceIn(-MAX_SUB_DELAY_MS, MAX_SUB_DELAY_MS)
+        subtitleDelay.us = v * 1000
+        ui.subDelayMs = v
+        stats.subDelayMs = v
+        if (save) file?.let { Graph.prefs.setSubDelayMs(it.id, v) }
+    }
+
+    private fun openSync() {
+        ui.sheet = null
+        hideControls()
+        ui.syncOnReset = false
+        ui.syncing = true
+    }
+
     // ---------------------------------------------------------------- PlayerActions (used by the overlay)
     private fun showControls(timelineOnly: Boolean = false) {
-        if (ui.loading || ui.upNext != null) return
+        if (ui.loading || ui.upNext != null || ui.syncing) return
         ui.controlsShownAt = System.currentTimeMillis()
         ui.timelineOnly = timelineOnly
         ui.shownCount++
@@ -422,6 +472,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val out = mutableListOf<TrackOption>()
         if (type == C.TRACK_TYPE_TEXT) {
             val none = groups.none { g -> (0 until g.length).any { g.isTrackSelected(it) } }
+            if (!none) {
+                out += TrackOption("Sincronizzazione", "Ritardo " + formatSubDelay(ui.subDelayMs), false) { openSync() }
+                if (ui.subDelayMs != 0L) out += TrackOption("Azzera ritardo", null, false) {
+                    setSubDelay(0)
+                    ui.options = trackOptions(kind)
+                }
+            }
             out += TrackOption("Nessuno", null, none) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
@@ -492,6 +549,8 @@ class StatsCollector : AnalyticsListener {
     private var audioOutput: String? = null
     private var dropped = 0
     private var bitrateEstimate = 0L
+    /** Shown on the subtitle line when not 0. */
+    var subDelayMs = 0L
 
     /** What ffprobe on the NAS found in the file: frame rate and HDR come from here (MKV tags are often missing). */
     private var probe: it.filmografo.tv.data.MediaInfo? = null
@@ -543,7 +602,8 @@ class StatsCollector : AnalyticsListener {
             "Uscita audio" to (audioOutput ?: "–"),
             audioDecoder?.let { "Decoder audio" to it },
             "Sottotitoli" to (TrackRules.selected(player.currentTracks).second?.let { t ->
-                listOfNotNull(t.language, t.label, t.sampleMimeType?.substringAfter('/')).joinToString(" · ")
+                listOfNotNull(t.language, t.label, t.sampleMimeType?.substringAfter('/'),
+                    subDelayMs.takeIf { it != 0L }?.let { "ritardo " + formatSubDelay(it) }).joinToString(" · ")
             } ?: "nessuno"),
             "Buffer" to "$buffered s · ${bitrateEstimate / 1_000_000} Mb/s rete",
             "Fotogrammi persi" to dropped.toString(),
