@@ -175,8 +175,8 @@ Access Token* in Impostazioni → Metadati.
 
 ## 2. Build the Shield app
 
-A ready-made APK is attached to each [release](../../releases). Download `filmografo.apk` and skip to
-step 3 (`APK=path/to/filmografo.apk bash deploy/install-shield.sh SHIELD_IP`). Build it yourself only if
+A ready-made APK is attached to each [release](../../releases). Download `filmografo-<version>.apk` and skip to
+step 3 (`APK=path/to/filmografo-<version>.apk bash deploy/install-shield.sh SHIELD_IP`). Build it yourself only if
 you change the app.
 
 ### Toolchain (one time, no Android Studio needed)
@@ -198,7 +198,7 @@ Adjust the paths in [`deploy/build-apk.sh`](deploy/build-apk.sh) if you installe
 
 ```bash
 bash deploy/build-apk.sh
-# → client/app/build/outputs/apk/release/app-release.apk
+# → client/app/build/outputs/apk/release/filmografo-<version>.apk (and app-release.apk)
 ```
 
 The release build is signed with the local debug key (fine for sideloading).
