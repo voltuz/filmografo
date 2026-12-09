@@ -236,7 +236,9 @@ class OpenSubtitles:
 
     def search(self, ctx: SearchContext) -> list[Result]:
         langs = sorted({c for c in (lang2(x) for x in ctx.langs) if c})
-        params: dict = {"languages": ",".join(langs)}
+        # TMDB numbers films and episodes separately (film 68 is Brazil, episode 68 a Star Wars: Droids one):
+        # without the type, a film's search also returns the episode with the same id.
+        params: dict = {"languages": ",".join(langs), "type": ctx.kind}
         if ctx.query:
             params["query"] = ctx.query
             if ctx.kind == "episode":

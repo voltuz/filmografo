@@ -204,3 +204,34 @@ def test_settings_never_return_secrets(client):
     assert j["opensubtitles_user"] == "me"
     names = set(subsources.providers())
     assert names == {"opensubtitles", "subdl"}
+
+
+def test_opensubtitles_request_and_parsing(monkeypatch, tmp_path):
+    import httpx
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"attributes": {
+            "language": "it", "release": "Brazil Criterion Edition", "download_count": 2534, "hearing_impaired": False,
+            "foreign_parts_only": False, "moviehash_match": True, "ai_translated": False, "machine_translated": False,
+            "files": [{"file_id": 4242, "file_name": "brazil.srt"}]}}]})
+
+    real = subsources._http
+    monkeypatch.setattr(subsources, "_http", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    video = tmp_path / "Brazil.mkv"
+    video.write_bytes(b"\x01" * 200_000)
+    os_ = subsources.OpenSubtitles("KEY")
+    ctx = subsources.SearchContext(kind="movie", title="Brazil", year=1985, tmdb_id=68, path=video, size=200_000,
+                                   langs=["ita", "eng"])
+    [r] = os_.search(ctx)
+    q = dict(seen[0].url.params)
+    assert q == {"languages": "en,it", "moviehash": subsources.moviehash(video), "tmdb_id": "68", "type": "movie"}
+    assert list(q) == sorted(q)  # the API wants sorted parameters
+    assert seen[0].headers["Api-Key"] == "KEY" and seen[0].headers["User-Agent"].startswith("Filmografo v")
+    assert (r.ref, r.lang, r.name, r.downloads, r.hash_match) == ("4242", "ita", "Brazil Criterion Edition", 2534, True)
+
+    ep = subsources.SearchContext(kind="episode", title="The Sopranos", tmdb_id=1398, season=1, episode=2, langs=["ita"])
+    os_.search(ep)
+    assert dict(seen[1].url.params) == {"episode_number": "2", "languages": "it", "parent_tmdb_id": "1398",
+                                        "season_number": "1", "type": "episode"}
