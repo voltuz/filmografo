@@ -15,8 +15,8 @@ android {
         applicationId = "it.filmografo.tv"
         minSdk = 30 // Shield TV runs Android 11
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // Shield TV
     }
 
@@ -51,6 +51,7 @@ kotlin {
         // Media3 renderer/decoder hooks are marked @UnstableApi; we pin the version, so opting in is fine.
         optIn.add("androidx.media3.common.util.UnstableApi")
         optIn.add("androidx.tv.material3.ExperimentalTvMaterial3Api")
+        optIn.add("androidx.compose.ui.text.ExperimentalTextApi")
     }
 }
 

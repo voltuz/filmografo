@@ -36,6 +36,8 @@ Synology NAS (Docker)                         NVIDIA Shield (Android TV app)    
 - **Track rules:** original-language audio (from TMDB) in the best quality available, Italian subtitles
   (Italian films: Italian audio + forced Italian subtitles only). Choices you make in the player are
   remembered per title.
+- **Look:** warm, quiet and simple — two themes to pick in Impostazioni (**Espresso** with terracotta,
+  **Antracite & ambra**), switchable on the fly; top tabs; Fraunces for titles, Nunito for text.
 
 ### Audio output on the Shield
 
@@ -151,15 +153,23 @@ The release build is signed with the local debug key (fine for sideloading).
 
 ## Using it
 
+**Browsing:** Up from any screen reaches the tabs (Home, Film, Serie TV, Collezioni, Liste, Cerca, ⚙);
+Down drops back into the page. Back returns to the card you came from, and from any tab to Home.
+
 | Remote | In the player |
 |---|---|
+| Select / Down | show the controls: −10 s · play/pause · +30 s · **Audio** · **Sottotitoli** · **Info** |
 | Left / Right (controls hidden) | −10 s / +30 s |
 | Up (controls hidden) or Info | show/hide stats: decoder, HDR/Dolby Vision, passthrough, buffer |
-| Select | show controls; ⚙ for audio tracks, **CC** for subtitles |
-| Back | hide controls, then exit (progress is saved) |
+| Play/Pause, ⏩ ⏪ | as labelled, in any state |
+| Back | close the track panel → hide the controls → leave the player (progress is saved) |
 
-**Impostazioni** (settings): Dolby Vision P7 as Dolby Vision or as HDR10 base layer, refresh-rate
-matching on/off, stats on/off, subtitle size, rescan the library, change server.
+The Audio and Sottotitoli panels label every track with what the NAS found in the file
+(e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title.
+
+**Impostazioni** (settings): theme, Dolby Vision P7 as Dolby Vision or as HDR10 base layer,
+refresh-rate matching on/off, stats on/off, subtitle size, rescan the library, change server
+(asks for a second press).
 
 ### Naming tips
 
@@ -216,6 +226,9 @@ cd server && python -m venv .venv && .venv/Scripts/pip install -r requirements-d
 ```
 
 Media3 and `org.jellyfin.media3:media3-ffmpeg-decoder` must stay on the same minor version.
+
+Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [Nunito](https://github.com/googlefonts/nunito),
+both under the SIL Open Font License (texts in [`client/fonts-licenses/`](client/fonts-licenses)).
 
 ## Troubleshooting
 

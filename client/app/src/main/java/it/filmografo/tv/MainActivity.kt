@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import it.filmografo.tv.ui.App
-import it.filmografo.tv.ui.FilmografoTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,9 +14,7 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("fg_server")?.let { Graph.prefs.serverUrl = it }
             intent.getStringExtra("fg_token")?.let { Graph.prefs.token = it }
         }
-        setContent {
-            FilmografoTheme { App() }
-        }
+        setContent { App() }
         handlePlayIntent(intent)
     }
 

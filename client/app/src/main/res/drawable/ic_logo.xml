@@ -1,11 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A film frame with a play triangle. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#E2A33B"
-        android:pathData="M30,34h48a4,4 0 0 1 4,4v32a4,4 0 0 1 -4,4H30a4,4 0 0 1 -4,-4V38a4,4 0 0 1 4,-4z" />
-    <path android:fillColor="#0E0D0C"
-        android:pathData="M30,38h3v4h-3zM30,46h3v4h-3zM30,54h3v4h-3zM30,62h3v4h-3zM75,38h3v4h-3zM75,46h3v4h-3zM75,54h3v4h-3zM75,62h3v4h-3z" />
-    <path android:fillColor="#0E0D0C" android:pathData="M48,44L63,54L48,64z" />
-</vector>
+<!-- Adaptive-icon foreground: the Filmografo mark centred in the 66dp safe zone. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_mark"
+    android:inset="24dp" />

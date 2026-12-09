@@ -1,12 +1,19 @@
 package it.filmografo.tv.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,28 +37,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import it.filmografo.tv.Graph
 import it.filmografo.tv.data.Card as CardData
+
+// ---------------------------------------------------------------- data loading helpers
 
 /** Increments every time the screen comes back to the foreground (e.g. after the player). */
 @Composable
@@ -67,7 +83,7 @@ sealed interface Load<out T> {
     data class Err(val error: Throwable) : Load<Nothing>
 }
 
-/** Loads data when `key` changes; keeps showing the previous value while reloading. */
+/** Loads data when a key changes; keeps showing the previous value while reloading. */
 @Composable
 fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
     val state = produceState<Load<T>>(Load.Loading, *keys) {
@@ -81,8 +97,8 @@ fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
 @Composable
 fun <T> Loaded(state: Load<T>, content: @Composable (T) -> Unit) {
     when (state) {
-        is Load.Loading -> CenterText("Caricamento…")
-        is Load.Err -> CenterText("Impossibile contattare il server.\n${state.error.message ?: ""}")
+        is Load.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingDots() }
+        is Load.Err -> CenterText("Non riesco a raggiungere il server.\n${state.error.message ?: ""}")
         is Load.Ok -> content(state.value)
     }
 }
@@ -90,127 +106,308 @@ fun <T> Loaded(state: Load<T>, content: @Composable (T) -> Unit) {
 @Composable
 fun CenterText(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = Muted, style = MaterialTheme.typography.titleMedium)
+        Text(text, color = pal.muted, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+@Composable
+fun LoadingDots(modifier: Modifier = Modifier, color: Color = pal.accent) {
+    val t = rememberInfiniteTransition(label = "dots")
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        repeat(3) { i ->
+            val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(600, delayMillis = i * 180), RepeatMode.Reverse), label = "d$i")
+            Box(Modifier.size(10.dp).alpha(a).clip(CircleShape).background(color))
+        }
+    }
+}
+
+/** Set while the user walks along the top tabs: screens opened that way must not pull focus down. */
+object TabBarFocus {
+    var browsing by androidx.compose.runtime.mutableStateOf(false)
+}
+
+/** Height of the floating top bar; top-level screens pad their content by this much. */
+val LocalTopInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
+/** Where Down from the tab bar should land on the current screen (its first card / main button). */
+object ContentFocus {
+    var requester: FocusRequester? = null
+    var fallback: FocusRequester? = null
+
+    /** True if focus moved into the content (tries the remembered card, then the first one). */
+    fun enter(): Boolean = tryFocus(requester) || tryFocus(fallback)
+}
+
+/** requestFocus() returns false (no exception) when its target isn't on screen; treat both as failure. */
+fun tryFocus(fr: FocusRequester?): Boolean = fr != null && runCatching { fr.requestFocus() }.getOrDefault(false)
+
+@Composable
+fun RequestFocusOnce(fr: FocusRequester, key: Any? = Unit, fallback: FocusRequester? = null) {
+    androidx.compose.runtime.DisposableEffect(fr, fallback) {
+        ContentFocus.requester = fr
+        ContentFocus.fallback = fallback
+        onDispose {
+            if (ContentFocus.requester === fr) { ContentFocus.requester = null; ContentFocus.fallback = null }
+        }
+    }
+    LaunchedEffect(key) {
+        if (!TabBarFocus.browsing && !tryFocus(fr)) tryFocus(fallback)
+    }
+}
+
+/** Remembers which card had focus, so coming back to a screen lands on it again. */
+class FocusMemory(initial: Long) {
+    var id by androidx.compose.runtime.mutableLongStateOf(initial)
+    val restore = FocusRequester()
+    val first = FocusRequester()
+
+    /** Requester for a card: the remembered one, or the first card when nothing is remembered yet. */
+    fun requesterFor(key: Long, isFirst: Boolean): FocusRequester? = when {
+        key == id -> restore
+        isFirst -> first
+        else -> null
+    }
+}
+
+@Composable
+fun rememberFocusMemory(): FocusMemory {
+    var saved by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(-1L) }
+    val memory = remember { FocusMemory(saved) }
+    LaunchedEffect(memory.id) { saved = memory.id }
+    return memory
+}
+
+/** Focus the remembered card if there is one, else the first. */
+@Composable
+fun RestoreFocus(memory: FocusMemory, key: Any? = Unit) {
+    if (memory.id >= 0) RequestFocusOnce(memory.restore, key, fallback = memory.first)
+    else RequestFocusOnce(memory.first, key)
 }
 
 fun img(path: String?): String? = Graph.api.url(path)
 
-private val cardShape = RoundedCornerShape(8.dp)
+/**
+ * Compose on TV scrolls the focused element to a fixed pivot (~30 % from the top) even when the whole
+ * page fits. Detail-style pages use this instead: scroll only as much as needed to show what's focused.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private val MinimalScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val trailing = offset + size
+        return when {
+            offset >= 0f && trailing <= containerSize -> 0f
+            offset < 0f && trailing > containerSize -> 0f
+            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
+            else -> trailing - containerSize
+        }
+    }
+}
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun cardBorder() = CardDefaults.border(
-    focusedBorder = Border(BorderStroke(3.dp, Gold), shape = cardShape),
-)
+fun MinimalScrolling(content: @Composable () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll, content = content)
+}
 
-/** Poster (2:3) card with title underneath. */
+// ---------------------------------------------------------------- shapes & focus style
+
+val CardShape = RoundedCornerShape(14.dp)
+val PillShape = RoundedCornerShape(50)
+
+private fun Modifier.optFocus(fr: FocusRequester?) = if (fr != null) focusRequester(fr) else this
+
+/**
+ * For rows and grids of cards: Left/Right never leave the container (otherwise the last card of a row
+ * jumps up to the tab bar). The exit rule must sit directly on its own focus group to take effect.
+ */
+fun Modifier.rowFocus(): Modifier = this
+    .focusProperties {
+        onExit = {
+            if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) {
+                cancelFocusChange()
+            }
+        }
+    }
+    .focusGroup()
+
+/** A focusable tile in the house style: gentle lift, accent ring and warm glow when focused. */
+@Composable
+fun Tile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = CardShape,
+    focusedScale: Float = 1.06f,
+    container: Color = pal.surface,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        colors = ClickableSurfaceDefaults.colors(containerColor = container, focusedContainerColor = container,
+            pressedContainerColor = container),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, pal.accent), shape = shape)),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(pal.accent.copy(alpha = 0.45f), 18.dp)),
+        content = content,
+    )
+}
+
+/** Rounded pill button. `primary` = filled accent; otherwise a quiet tonal pill that lights up on focus. */
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    primary: Boolean = false,
+    selected: Boolean = false,
+) {
+    val base = if (primary) pal.accent else if (selected) pal.accentSoft else pal.surfaceHigh
+    val onBase = if (primary) pal.onAccent else pal.text
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(PillShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = base, contentColor = onBase,
+            focusedContainerColor = if (primary) pal.text else pal.accent,
+            focusedContentColor = if (primary) pal.bg else pal.onAccent,
+            pressedContainerColor = pal.accent, pressedContentColor = pal.onAccent,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(pal.accent.copy(alpha = 0.35f), 12.dp)),
+    ) {
+        Row(Modifier.padding(horizontal = 22.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- cards
+
+/** Poster (2:3) with title and year underneath. */
 @Composable
 fun PosterCard(
     card: CardData,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: androidx.compose.ui.unit.Dp = 150.dp,
+    width: Dp = 156.dp,
     focusRequester: FocusRequester? = null,
     onFocus: (CardData) -> Unit = {},
 ) {
     Column(modifier.width(width)) {
-        Card(
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { if (it.isFocused) onFocus(card) },
-            shape = CardDefaults.shape(cardShape),
-            border = cardBorder(),
-            scale = CardDefaults.scale(focusedScale = 1.06f),
-        ) {
-            Box(Modifier.fillMaxSize().background(Panel)) {
-                if (card.poster != null) {
-                    AsyncImage(model = img(card.poster), contentDescription = card.title,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(card.title, modifier = Modifier.align(Alignment.Center).padding(10.dp),
-                        style = MaterialTheme.typography.titleSmall, color = Paper)
-                }
-                CardOverlays(card)
+        Tile(onClick, Modifier.fillMaxWidth().aspectRatio(2f / 3f).optFocus(focusRequester)
+            .onFocusChanged { if (it.isFocused) onFocus(card) }) {
+            if (card.poster != null) {
+                AsyncImage(img(card.poster), card.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(card.title, modifier = Modifier.align(Alignment.Center).padding(14.dp),
+                    style = MaterialTheme.typography.titleLarge, color = pal.text)
             }
+            CardOverlays(card)
         }
-        Spacer(Modifier.height(6.dp))
-        Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Paper)
+        Spacer(Modifier.height(10.dp))
+        Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold, fontFamily = Sans, color = pal.text)
         val sub = listOfNotNull(card.year?.toString(), card.episodeCount?.let { "$it episodi" }).joinToString(" · ")
-        if (sub.isNotEmpty()) Text(sub, maxLines = 1, fontSize = 11.sp, color = Muted)
+        if (sub.isNotEmpty()) Text(sub, maxLines = 1, fontSize = 12.sp, fontFamily = Sans, color = pal.muted)
     }
 }
 
-/** Wide (16:9) card for episodes and "continue watching". */
+/** Wide (16:9) card for episodes and "continue watching": text sits inside a soft bottom gradient. */
 @Composable
 fun WideCard(
     card: CardData,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: androidx.compose.ui.unit.Dp = 260.dp,
+    width: Dp = 300.dp,
     focusRequester: FocusRequester? = null,
+    showShowTitle: Boolean = true,
     onFocus: (CardData) -> Unit = {},
 ) {
-    Column(modifier.width(width)) {
-        Card(
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { if (it.isFocused) onFocus(card) },
-            shape = CardDefaults.shape(cardShape),
-            border = cardBorder(),
-            scale = CardDefaults.scale(focusedScale = 1.05f),
-        ) {
-            Box(Modifier.fillMaxSize().background(Panel)) {
-                val image = card.still ?: card.backdrop ?: card.poster
-                if (image != null) {
-                    AsyncImage(model = img(image), contentDescription = card.title,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-                CardOverlays(card)
+    Tile(onClick, modifier.width(width).aspectRatio(16f / 9f).optFocus(focusRequester)
+        .onFocusChanged { if (it.isFocused) onFocus(card) }, focusedScale = 1.05f) {
+        val image = card.still ?: card.backdrop ?: card.poster
+        if (image != null) {
+            AsyncImage(img(image), card.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to pal.bg.copy(alpha = 0.92f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+            val title = if (card.isEpisode && showShowTitle) card.showTitle ?: card.title else card.title
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = pal.text,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
+            val sub = wideSubtitle(card, showShowTitle)
+            if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                fontFamily = Sans, color = pal.text.copy(alpha = 0.75f))
+            if (card.progress > 0f && !card.watched) {
+                Spacer(Modifier.height(8.dp))
+                ProgressLine(card.progress)
             }
         }
-        Spacer(Modifier.height(6.dp))
-        val title = if (card.isEpisode) card.showTitle ?: card.title else card.title
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Paper)
-        val sub = if (card.isEpisode) "${card.episodeCode} · ${card.title}" else card.year?.toString().orEmpty()
-        if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = Muted)
+        if (card.watched) WatchedDot(Modifier.align(Alignment.TopEnd))
+    }
+}
+
+private fun wideSubtitle(card: CardData, showShowTitle: Boolean): String {
+    val parts = mutableListOf<String>()
+    if (card.isEpisode) parts += if (showShowTitle) "${card.episodeCode} · ${card.title}" else card.episodeCode
+    else card.year?.let { parts += it.toString() }
+    val total = (card.runtimeMin ?: 0) * 60_000L
+    if (card.progress > 0f && !card.watched && total > 0) {
+        val left = ((total * (1 - card.progress)) / 60_000).toInt().coerceAtLeast(1)
+        parts += "mancano $left min"
+    } else if (!showShowTitle && card.runtimeMin != null) parts += "${card.runtimeMin} min"
+    return parts.joinToString(" · ")
+}
+
+@Composable
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(PillShape).background(pal.text.copy(alpha = 0.22f))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).clip(PillShape).background(pal.accent))
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.CardOverlays(card: CardData) {
-    if (card.watched) {
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(WatchedGreen),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Check, contentDescription = "Visto", tint = Ink, modifier = Modifier.size(16.dp)) }
+private fun WatchedDot(modifier: Modifier = Modifier) {
+    Box(modifier.padding(8.dp).size(24.dp).clip(CircleShape).background(pal.watched), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Check, contentDescription = "Visto", tint = pal.bg, modifier = Modifier.size(16.dp))
     }
+}
+
+@Composable
+private fun BoxScope.CardOverlays(card: CardData) {
+    if (card.watched) WatchedDot(Modifier.align(Alignment.TopEnd))
     if (card.progress > 0f && !card.watched) {
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x99000000))) {
-            Box(Modifier.fillMaxWidth(card.progress.coerceIn(0f, 1f)).height(4.dp).background(Gold))
-        }
+        ProgressLine(card.progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
     }
 }
 
 @Composable
 fun Badges(badges: List<String>, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         badges.forEach { b ->
-            val highlight = b.startsWith("DV") || b == "Atmos" || b == "DTS:X" || b.startsWith("HDR")
+            val special = b.startsWith("DV") || b == "Atmos" || b == "DTS:X" || b.startsWith("HDR")
             Box(
-                Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(if (highlight) Gold.copy(alpha = 0.18f) else Color(0x33FFFFFF))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                Modifier.clip(PillShape)
+                    .background(if (special) pal.accentSoft else pal.text.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                Text(b, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (highlight) Gold else Paper)
+                Text(b, fontSize = 11.sp, fontFamily = Sans, fontWeight = FontWeight.Bold,
+                    color = if (special) pal.accent else pal.text.copy(alpha = 0.85f))
             }
         }
     }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.titleLarge, color = pal.text, modifier = modifier)
 }
 
 /** A titled horizontal row of cards. */
@@ -220,18 +417,19 @@ fun MediaRow(
     items: List<CardData>,
     wide: Boolean = false,
     firstFocus: FocusRequester? = null,
+    focusFor: ((CardData, Boolean) -> FocusRequester?)? = null,
     onFocus: (CardData) -> Unit = {},
     onClick: (CardData) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Paper,
-            modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
+        SectionTitle(title, Modifier.padding(start = 56.dp, bottom = 6.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.rowFocus(),
+            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             items(items, key = { it.id }) { c ->
-                val fr = if (c == items.first()) firstFocus else null
+                val fr = focusFor?.invoke(c, c == items.first()) ?: if (c == items.first()) firstFocus else null
                 if (wide || c.isEpisode) WideCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus)
                 else PosterCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus)
             }
@@ -239,25 +437,37 @@ fun MediaRow(
     }
 }
 
-/** Full-bleed backdrop with a dark gradient so text stays readable. */
+/** Full-bleed backdrop that melts into the background on the left and at the bottom. */
 @Composable
-fun Backdrop(path: String?, modifier: Modifier = Modifier) {
+fun Backdrop(path: String?, modifier: Modifier = Modifier, strength: Float = 1f) {
     Box(modifier.fillMaxSize()) {
         if (path != null) {
-            AsyncImage(model = img(path), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize())
+            AsyncImage(img(path), null, contentScale = ContentScale.Crop, alignment = Alignment.TopEnd,
+                modifier = Modifier.fillMaxSize().alpha(0.85f))
         }
-        Box(Modifier.fillMaxSize().background(
-            Brush.horizontalGradient(0f to Ink, 0.45f to Ink.copy(alpha = 0.85f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(0.4f to Color.Transparent, 1f to Ink)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            0f to pal.bg, 0.38f to pal.bg.copy(alpha = 0.88f * strength), 0.75f to pal.bg.copy(alpha = 0.2f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to pal.bg.copy(alpha = 0.35f), 0.25f to Color.Transparent, 0.55f to Color.Transparent, 1f to pal.bg)))
     }
 }
 
 @Composable
-fun RequestFocusOnce(fr: FocusRequester, key: Any? = Unit) {
-    LaunchedEffect(key) { runCatching { fr.requestFocus() } }
+fun MetaLine(parts: List<String?>, modifier: Modifier = Modifier) {
+    val text = parts.filterNot { it.isNullOrBlank() }.joinToString("   ·   ")
+    if (text.isNotEmpty()) Text(text, color = pal.text.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyLarge, modifier = modifier)
 }
+
+@Composable
+fun ScreenHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineLarge, color = pal.text, modifier = Modifier.padding(end = 16.dp))
+        trailing()
+    }
+}
+
+// ---------------------------------------------------------------- formatting
 
 fun formatTime(ms: Long): String {
     val s = ms / 1000
@@ -279,6 +489,16 @@ val LANG_NAMES = mapOf(
     "dan" to "Danese", "da" to "Danese", "fin" to "Finlandese", "fi" to "Finlandese", "pol" to "Polacco",
     "pl" to "Polacco", "cze" to "Ceco", "ces" to "Ceco", "cs" to "Ceco", "gre" to "Greco", "ell" to "Greco",
     "el" to "Greco", "hun" to "Ungherese", "hu" to "Ungherese", "ara" to "Arabo", "ar" to "Arabo",
+    "hin" to "Hindi", "hi" to "Hindi", "bul" to "Bulgaro", "bg" to "Bulgaro", "hrv" to "Croato", "hr" to "Croato",
+    "est" to "Estone", "et" to "Estone", "tur" to "Turco", "tr" to "Turco", "heb" to "Ebraico", "he" to "Ebraico",
+    "ice" to "Islandese", "isl" to "Islandese", "is" to "Islandese", "ind" to "Indonesiano", "id" to "Indonesiano",
+    "lav" to "Lettone", "lv" to "Lettone", "lit" to "Lituano", "lt" to "Lituano", "slv" to "Sloveno", "sl" to "Sloveno",
+    "rum" to "Rumeno", "ron" to "Rumeno", "ro" to "Rumeno", "nob" to "Norvegese", "nno" to "Norvegese",
+    "tha" to "Thailandese", "th" to "Thailandese", "vie" to "Vietnamita", "vi" to "Vietnamita",
+    "ukr" to "Ucraino", "uk" to "Ucraino", "slo" to "Slovacco", "slk" to "Slovacco", "sk" to "Slovacco",
+    "may" to "Malese", "msa" to "Malese", "ms" to "Malese", "cat" to "Catalano", "ca" to "Catalano",
+    "srp" to "Serbo", "sr" to "Serbo", "per" to "Persiano", "fas" to "Persiano", "fa" to "Persiano",
+    "tam" to "Tamil", "ta" to "Tamil", "tel" to "Telugu", "te" to "Telugu", "fil" to "Filippino", "tgl" to "Filippino",
 )
 
 fun langName(code: String?): String = code?.let { LANG_NAMES[it.lowercase()] ?: it.uppercase() } ?: "Sconosciuta"

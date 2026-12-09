@@ -1,90 +1,287 @@
 package it.filmografo.tv.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import it.filmografo.tv.ui.Gold
-import it.filmografo.tv.ui.Muted
-import it.filmografo.tv.ui.Paper
+import it.filmografo.tv.data.Card
+import it.filmografo.tv.ui.CardShape
+import it.filmografo.tv.ui.LoadingDots
+import it.filmografo.tv.ui.PillButton
+import it.filmografo.tv.ui.PillShape
+import it.filmografo.tv.ui.Sans
+import it.filmografo.tv.ui.Tile
+import it.filmografo.tv.ui.formatTime
 import it.filmografo.tv.ui.img
+import it.filmografo.tv.ui.pal
+import it.filmografo.tv.ui.tryFocus
+
+/** One choice in the audio / subtitle panel. */
+data class TrackOption(val title: String, val detail: String?, val selected: Boolean, val apply: () -> Unit)
+
+/** State the Compose overlay reads; PlayerActivity writes it. */
+class PlayerUi {
+    var title by mutableStateOf("")
+    var subtitle by mutableStateOf("")
+    var backdrop by mutableStateOf<String?>(null)
+    var loading by mutableStateOf(true)
+    var error by mutableStateOf<String?>(null)
+    var showStats by mutableStateOf(false)
+    var stats by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var upNext by mutableStateOf<Card?>(null)
+    var countdown by mutableIntStateOf(0)
+
+    var controls by mutableStateOf(false)
+    var controlsShownAt by mutableLongStateOf(0L)
+    var playing by mutableStateOf(false)
+    var position by mutableLongStateOf(0L)
+    var duration by mutableLongStateOf(0L)
+    var buffered by mutableFloatStateOf(0f)
+
+    /** "audio" or "subs" while the side panel is open. */
+    var sheet by mutableStateOf<String?>(null)
+    /** The panel that was open last: focus returns to its button when it closes. */
+    var lastSheet by mutableStateOf<String?>(null)
+    var options by mutableStateOf<List<TrackOption>>(emptyList())
+}
+
+interface PlayerActions {
+    fun playPause()
+    fun seekBy(ms: Long)
+    fun openSheet(kind: String)
+    fun toggleStats()
+    fun playNext()
+    fun cancelNext()
+    fun touched()
+}
 
 @Composable
-fun PlayerOverlay(ui: PlayerUi, onPlayNext: () -> Unit, onCancelNext: () -> Unit) {
+fun PlayerOverlay(ui: PlayerUi, actions: PlayerActions) {
     Box(Modifier.fillMaxSize()) {
-        if (ui.loading && ui.error == null) {
-            Column(Modifier.fillMaxSize().background(Color.Black), verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(ui.title, style = MaterialTheme.typography.headlineSmall, color = Paper)
-                Text("Caricamento…", color = Muted, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
+        if (ui.loading && ui.error == null) LoadingScreen(ui)
         ui.error?.let {
-            Box(Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(10.dp)).padding(24.dp)) {
-                Text(it, color = Paper, style = MaterialTheme.typography.titleMedium)
+            Box(Modifier.align(Alignment.Center).widthIn(max = 900.dp).background(pal.surface, CardShape).padding(28.dp)) {
+                Text(it, color = pal.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (ui.showStats && ui.stats.isNotEmpty()) {
-            Column(
-                Modifier.align(Alignment.TopStart).padding(24.dp).background(Color(0xB3000000), RoundedCornerShape(8.dp))
-                    .padding(14.dp).widthIn(max = 720.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                ui.stats.forEach { (k, v) ->
-                    Row {
-                        Text(k, color = Gold, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(150.dp))
-                        Text(v, color = Paper, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+        if (ui.showStats && ui.stats.isNotEmpty() && ui.sheet == null) StatsPanel(ui, Modifier.align(Alignment.TopEnd))
+
+        AnimatedVisibility(ui.controls && ui.upNext == null && !ui.loading, enter = fadeIn(), exit = fadeOut()) {
+            Controls(ui, actions)
         }
-        ui.upNext?.let { next ->
-            val focus = remember { FocusRequester() }
-            Row(
-                Modifier.align(Alignment.BottomEnd).padding(40.dp).background(Color(0xE6141210), RoundedCornerShape(12.dp))
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                AsyncImage(img(next.still ?: next.backdrop), null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.width(240.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
-                Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Prossimo episodio tra ${ui.countdown} s", color = Gold)
-                    Text("${next.episodeCode} · ${next.title}", color = Paper, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        Button(onClick = onPlayNext, modifier = Modifier.focusRequester(focus)) { Text("Riproduci ora") }
-                        OutlinedButton(onClick = onCancelNext) { Text("Annulla") }
-                    }
-                }
-            }
-            LaunchedEffect(next.id) { runCatching { focus.requestFocus() } }
+        AnimatedVisibility(ui.sheet != null, Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) {
+            TrackSheet(ui)
+        }
+        ui.upNext?.let { UpNextCard(it, ui.countdown, actions, Modifier.align(Alignment.BottomEnd)) }
+    }
+}
+
+@Composable
+private fun LoadingScreen(ui: PlayerUi) {
+    Box(Modifier.fillMaxSize().background(pal.bg)) {
+        ui.backdrop?.let {
+            AsyncImage(img(it), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(pal.bg.copy(alpha = 0.78f)))
+        }
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(ui.title, style = MaterialTheme.typography.displaySmall, color = pal.text)
+            if (ui.subtitle.isNotEmpty()) Text(ui.subtitle, color = pal.muted, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(26.dp))
+            LoadingDots()
         }
     }
+}
+
+@Composable
+private fun Controls(ui: PlayerUi, actions: PlayerActions) {
+    val playFocus = remember { FocusRequester() }
+    val audioFocus = remember { FocusRequester() }
+    val subsFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        // Top: title
+        Column(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(pal.bg.copy(alpha = 0.85f), Color.Transparent)))
+                .padding(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 60.dp),
+        ) {
+            Text(ui.title, style = MaterialTheme.typography.headlineLarge, color = pal.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (ui.subtitle.isNotEmpty()) Text(ui.subtitle, color = pal.text.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyLarge)
+        }
+        // Bottom: progress + buttons
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, pal.bg.copy(alpha = 0.92f))))
+                .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatTime(ui.position), color = pal.text, fontFamily = Sans, fontSize = 15.sp)
+                Spacer(Modifier.width(16.dp))
+                SeekBar(ui, Modifier.weight(1f))
+                Spacer(Modifier.width(16.dp))
+                Text("−" + formatTime((ui.duration - ui.position).coerceAtLeast(0)), color = pal.text.copy(alpha = 0.75f),
+                    fontFamily = Sans, fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton("10 s", { actions.touched(); actions.seekBy(-10_000) }, icon = Icons.Default.Replay10)
+                PillButton(if (ui.playing) "Pausa" else "Riproduci", { actions.touched(); actions.playPause() },
+                    Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true)
+                PillButton("30 s", { actions.touched(); actions.seekBy(30_000) }, icon = Icons.Default.Forward30)
+                Spacer(Modifier.weight(1f))
+                PillButton("Audio", { actions.openSheet("audio") }, Modifier.focusRequester(audioFocus), Icons.Outlined.MusicNote)
+                PillButton("Sottotitoli", { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
+                PillButton("Info", { actions.touched(); actions.toggleStats() }, icon = Icons.Outlined.Info, selected = ui.showStats)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { tryFocus(playFocus) }
+    // Panel closed: back to the button that opened it.
+    LaunchedEffect(ui.sheet) {
+        if (ui.sheet != null) return@LaunchedEffect
+        kotlinx.coroutines.delay(150) // let the panel start sliding out, or its removal resets focus
+        when (ui.lastSheet) {
+            "audio" -> tryFocus(audioFocus); "subs" -> tryFocus(subsFocus)
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(ui: PlayerUi, modifier: Modifier = Modifier) {
+    val progress = if (ui.duration > 0) (ui.position.toFloat() / ui.duration).coerceIn(0f, 1f) else 0f
+    Box(modifier.height(6.dp).clip(PillShape).background(pal.text.copy(alpha = 0.18f))) {
+        Box(Modifier.fillMaxWidth(ui.buffered.coerceIn(0f, 1f)).fillMaxHeight().background(pal.text.copy(alpha = 0.22f)))
+        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(PillShape).background(pal.accent))
+    }
+}
+
+@Composable
+private fun TrackSheet(ui: PlayerUi) {
+    val focus = remember { FocusRequester() }
+    val firstRow = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val selectedIndex = ui.options.indexOfFirst { it.selected }.coerceAtLeast(0)
+    Column(
+        Modifier.fillMaxHeight().width(480.dp).background(pal.surface.copy(alpha = 0.97f), RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
+            .padding(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 28.dp),
+    ) {
+        Text(if (ui.sheet == "audio") "Audio" else "Sottotitoli", style = MaterialTheme.typography.headlineMedium, color = pal.text)
+        Spacer(Modifier.height(18.dp))
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(ui.options) { i, o ->
+                val fr = when { i == selectedIndex -> focus; i == 0 -> firstRow; else -> null }
+                Tile({ o.apply() }, Modifier.fillMaxWidth().let { if (fr != null) it.focusRequester(fr) else it },
+                    focusedScale = 1.02f, container = if (o.selected) pal.surfaceHigh else pal.surface) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(o.title, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                            o.detail?.let { Text(it, color = pal.muted, fontSize = 13.sp, fontFamily = Sans, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis) }
+                        }
+                        if (o.selected) Icon(Icons.Default.Check, null, tint = pal.accent, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
+    }
+    // The selected track may be far down a long list: bring it into the list first, then focus it.
+    LaunchedEffect(ui.sheet) {
+        // This also re-runs while the panel slides out (sheet == null): don't touch focus then.
+        if (ui.sheet == null) return@LaunchedEffect
+        ui.lastSheet = ui.sheet
+        listState.scrollToItem((selectedIndex - 2).coerceAtLeast(0))
+        androidx.compose.runtime.withFrameNanos { }
+        if (!tryFocus(focus)) tryFocus(firstRow)
+    }
+}
+
+@Composable
+private fun StatsPanel(ui: PlayerUi, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(28.dp).background(pal.bg.copy(alpha = 0.82f), CardShape).padding(18.dp).widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ui.stats.forEach { (k, v) ->
+            Row {
+                Text(k, color = pal.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(150.dp))
+                Text(v, color = pal.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpNextCard(next: Card, countdown: Int, actions: PlayerActions, modifier: Modifier = Modifier) {
+    val focus = remember { FocusRequester() }
+    Row(
+        modifier.padding(44.dp).background(pal.surface.copy(alpha = 0.96f), CardShape).padding(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        AsyncImage(img(next.still ?: next.backdrop), null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(250.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)))
+        Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Prossimo episodio tra $countdown s", color = pal.accent, fontFamily = Sans, fontSize = 14.sp)
+            Text(next.title, color = pal.text, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(next.episodeCode, color = pal.muted, fontFamily = Sans, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Riproduci ora", actions::playNext, Modifier.focusRequester(focus), Icons.Default.PlayArrow, primary = true)
+                PillButton("Annulla", actions::cancelNext)
+            }
+        }
+    }
+    LaunchedEffect(next.id) { runCatching { focus.requestFocus() } }
 }

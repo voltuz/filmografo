@@ -13,7 +13,7 @@ import it.filmografo.tv.data.Api
 import it.filmografo.tv.data.Prefs
 
 object BuildConfigCompat {
-    const val VERSION = "1.0.0"
+    const val VERSION = "1.1.0"
 }
 
 /** App-wide singletons. */
@@ -27,6 +27,7 @@ class FilmografoApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         Graph.prefs = Prefs(this)
         Graph.api = Api(Graph.prefs)
+        it.filmografo.tv.ui.ThemeState.load()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

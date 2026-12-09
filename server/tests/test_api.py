@@ -58,6 +58,7 @@ def test_library_and_stream_is_byte_identical(client):
     assert titles == ["Cape Fear", "Heat"]
     heat = next(m for m in movies if m["title"] == "Heat")
     assert heat["badges"] == ["1080p", "DTS-HD MA"]
+    assert "runtime_min" in heat and heat["genres"] == []
     detail = client.get(f"/api/items/{heat['id']}").json()
     f = detail["files"][0]
     assert f["external_subs"][0]["lang"] == "ita"

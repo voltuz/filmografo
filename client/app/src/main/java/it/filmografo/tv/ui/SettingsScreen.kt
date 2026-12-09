@@ -1,13 +1,21 @@
 package it.filmografo.tv.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,15 +26,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Switch
+import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
+import it.filmografo.tv.BuildConfigCompat
 import it.filmografo.tv.Graph
+import it.filmografo.tv.R
+import it.filmografo.tv.data.Prefs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -39,15 +52,25 @@ fun SetupScreen(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(620.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Filmografo", style = MaterialTheme.typography.displaySmall, color = Gold)
-            Text("Collega l'app al server sul NAS.", color = Paper)
-            Text("Indirizzo del server", color = Muted)
-            TvTextField(url, { url = it }, Prefs_DEFAULT, Modifier.width(620.dp).focusRequester(first))
-            Text("Token (FILMOGRAFO_TOKEN nel file .env sul NAS)", color = Muted)
-            TvTextField(token, { token = it }, "token", Modifier.width(620.dp), password = true)
-            Button(enabled = !busy, onClick = {
+    Box(Modifier.fillMaxSize().background(pal.bg), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(640.dp).background(pal.surface, CardShape).padding(36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(painterResource(R.drawable.ic_mark), null, Modifier.size(48.dp))
+                Spacer(Modifier.width(12.dp))
+                Text("Filmografo", style = MaterialTheme.typography.displaySmall, color = pal.text)
+            }
+            Text("Collega l'app al server sul NAS.", color = pal.muted, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            Text("Indirizzo del server", color = pal.text, style = MaterialTheme.typography.labelLarge)
+            TvTextField(url, { url = it }, Prefs.DEFAULT_SERVER, Modifier.fillMaxWidth().focusRequester(first))
+            Text("Token (FILMOGRAFO_TOKEN nel file .env sul NAS)", color = pal.text, style = MaterialTheme.typography.labelLarge)
+            TvTextField(token, { token = it }, "token", Modifier.fillMaxWidth(), password = true)
+            Spacer(Modifier.height(6.dp))
+            PillButton(if (busy) "Connessione…" else "Connetti", {
+                if (busy) return@PillButton
                 busy = true; error = null
                 val oldUrl = Graph.prefs.serverUrl; val oldToken = Graph.prefs.token
                 Graph.prefs.serverUrl = url; Graph.prefs.token = token
@@ -60,17 +83,20 @@ fun SetupScreen(onDone: () -> Unit) {
                         if (oldToken.isEmpty()) Graph.prefs.clearToken() else Graph.prefs.token = oldToken
                     } finally { busy = false }
                 }
-            }) { Text(if (busy) "Connessione…" else "Connetti") }
-            error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFE57373)) }
+            }, primary = true)
+            error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFE8826E)) }
         }
     }
     RequestFocusOnce(first)
 }
 
-private const val Prefs_DEFAULT = it.filmografo.tv.data.Prefs.DEFAULT_SERVER
-
 @Composable
 fun SettingsScreen(onReset: () -> Unit) {
+    MinimalScrolling { SettingsBody(onReset) }
+}
+
+@Composable
+private fun SettingsBody(onReset: () -> Unit) {
     val p = Graph.prefs
     var dv7 by remember { mutableStateOf(p.dvProfile7) }
     var matchFps by remember { mutableStateOf(p.matchFrameRate) }
@@ -85,53 +111,110 @@ fun SettingsScreen(onReset: () -> Unit) {
         while (scanning) {
             val s = runCatching { Graph.api.scanStatus() }.getOrNull()
             if (s != null) {
-                scanText = if (s.running) "Scansione: ${s.phase}, ${s.filesSeen} file, ${s.filesProbed} analizzati"
-                else "Scansione completata: ${s.filesSeen} file" + if (s.errors.isNotEmpty()) ", ${s.errors.size} errori" else ""
+                scanText = if (s.running) "In corso: ${s.filesSeen} file, ${s.filesProbed} analizzati"
+                else "Completato: ${s.filesSeen} file" + if (s.errors.isNotEmpty()) ", ${s.errors.size} errori" else ""
                 if (!s.running) scanning = false
             }
             delay(1500)
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
-        ScreenTitle("Impostazioni")
-        Column(Modifier.padding(horizontal = 48.dp).width(760.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Setting("Dolby Vision profilo 7",
-                if (dv7) "Riproduci in Dolby Vision (strato base + RPU)" else "Riproduci lo strato base HDR10",
-                dv7, Modifier.focusRequester(first)) { dv7 = it; p.dvProfile7 = it }
-            Setting("Adatta frequenza del TV", "Cambia la frequenza di aggiornamento in base al film (23,976 Hz, 25 Hz…)",
-                matchFps) { matchFps = it; p.matchFrameRate = it }
-            Setting("Statistiche durante la riproduzione", "Mostra decoder, codec e passthrough audio",
-                stats) { stats = it; p.showStats = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Dimensione sottotitoli", color = Paper, modifier = Modifier.width(260.dp))
-                listOf(0.8f to "Piccoli", 1f to "Normali", 1.25f to "Grandi", 1.5f to "Enormi").forEach { (v, l) ->
-                    androidx.tv.material3.FilterChip(selected = subScale == v, onClick = { subScale = v; p.subtitleScale = v }) { Text(l) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(start = 56.dp, end = 56.dp, top = LocalTopInset.current + 8.dp, bottom = 56.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        Text("Impostazioni", style = MaterialTheme.typography.headlineLarge, color = pal.text)
+
+        Group("Aspetto") {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Palettes.forEach { t ->
+                    val selected = ThemeState.id == t.id
+                    Tile({ ThemeState.set(t.id) }, Modifier.width(300.dp).height(110.dp)
+                        .let { if (t == Palettes.first()) it.focusRequester(first) else it },
+                        focusedScale = 1.04f, container = t.bg) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Swatches(t)
+                            Spacer(Modifier.width(16.dp))
+                            Column {
+                                Text(t.name, color = t.text, fontFamily = Serif, fontSize = 20.sp)
+                                Text(if (selected) "In uso" else "Tocca per usarlo", color = if (selected) t.accent else t.muted,
+                                    fontFamily = Sans, fontSize = 13.sp)
+                            }
+                        }
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = {
-                    scope.launch { runCatching { Graph.api.scan() }; scanning = true }
-                }) { Text("Aggiorna libreria") }
-                scanText?.let { Text(it, color = Muted) }
-            }
-            Text("Server: ${p.serverUrl}", color = Muted)
-            OutlinedButton(onClick = { p.clearToken(); onReset() }) { Text("Cambia server") }
-            Text("Filmografo ${it.filmografo.tv.BuildConfigCompat.VERSION}", color = Muted)
         }
+
+        Group("Riproduzione") {
+            Toggle("Dolby Vision profilo 7",
+                if (dv7) "Dischi UHD in Dolby Vision (strato base + RPU)" else "Dischi UHD come HDR10 (strato base)", dv7) {
+                dv7 = it; p.dvProfile7 = it
+            }
+            Toggle("Adatta la frequenza del TV", "23,976 Hz per i film, 25/50 Hz per i contenuti europei", matchFps) {
+                matchFps = it; p.matchFrameRate = it
+            }
+            Toggle("Statistiche durante la riproduzione", "Decoder, gamma dinamica, passthrough audio, buffer", stats) {
+                stats = it; p.showStats = it
+            }
+            Text("Dimensione sottotitoli", color = pal.text, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(0.8f to "Piccoli", 1f to "Normali", 1.25f to "Grandi", 1.5f to "Enormi").forEach { (v, l) ->
+                    PillButton(l, { subScale = v; p.subtitleScale = v }, selected = subScale == v)
+                }
+            }
+        }
+
+        Group("Libreria") {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillButton("Aggiorna libreria", { scope.launch { runCatching { Graph.api.scan() }; scanning = true } })
+                scanText?.let { Text(it, color = pal.muted, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+
+        Group("Server") {
+            Text(p.serverUrl, color = pal.text, style = MaterialTheme.typography.bodyLarge)
+            // Signing out needs a second press: easy to hit by accident with a remote.
+            var confirm by remember { mutableStateOf(false) }
+            PillButton(if (confirm) "Premi di nuovo per scollegarti" else "Cambia server", {
+                if (confirm) { p.clearToken(); onReset() } else confirm = true
+            }, selected = confirm)
+        }
+
+        Text("Filmografo ${BuildConfigCompat.VERSION}", color = pal.muted, style = MaterialTheme.typography.bodySmall)
     }
     RequestFocusOnce(first)
 }
 
 @Composable
-private fun Setting(title: String, subtitle: String, checked: Boolean, modifier: Modifier = Modifier,
-                    onChange: (Boolean) -> Unit) {
-    androidx.tv.material3.ListItem(
-        selected = false,
-        onClick = { onChange(!checked) },
-        modifier = modifier,
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-    )
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(pal.surface, CardShape).padding(horizontal = 26.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = pal.text)
+        content()
+    }
+}
+
+@Composable
+private fun Swatches(t: Palette) {
+    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+        listOf(t.surfaceHigh, t.text, t.accent).forEach { c ->
+            Box(Modifier.size(28.dp).clip(CircleShape).background(c).border(2.dp, t.bg, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Tile({ onChange(!checked) }, Modifier.fillMaxWidth(), focusedScale = 1.01f, container = pal.surfaceHigh) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(
+                checkedThumbColor = pal.onAccent, checkedTrackColor = pal.accent,
+                uncheckedThumbColor = pal.muted, uncheckedTrackColor = pal.surface))
+        }
+    }
 }

@@ -53,25 +53,15 @@ import kotlinx.coroutines.launch
 /** Survives the activity, so the last progress report is not lost when the player closes. */
 private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-/** State the Compose overlay (stats, Up Next, errors) reads. */
-class PlayerUi {
-    var title by mutableStateOf("")
-    var loading by mutableStateOf(true)
-    var error by mutableStateOf<String?>(null)
-    var showStats by mutableStateOf(false)
-    var stats by mutableStateOf<List<Pair<String, String>>>(emptyList())
-    var upNext by mutableStateOf<Card?>(null)
-    var countdown by mutableStateOf(0)
-}
-
 @UnstableApi
-class PlayerActivity : ComponentActivity() {
+class PlayerActivity : ComponentActivity(), PlayerActions {
     companion object {
         const val EXTRA_ITEM = "item"
         const val EXTRA_FILE = "file"
         const val EXTRA_FROM_START = "from_start"
         private const val UP_NEXT_SECONDS = 15
         private const val AUTO = "auto"
+        private const val CONTROLS_TIMEOUT_MS = 5000L
     }
 
     private val ui = PlayerUi()
@@ -96,14 +86,7 @@ class PlayerActivity : ComponentActivity() {
         ui.showStats = Graph.prefs.showStats
 
         playerView = PlayerView(this).apply {
-            useController = true
-            controllerShowTimeoutMs = 4000
-            controllerAutoShow = false
-            setShowSubtitleButton(true)
-            setShowNextButton(false)
-            setShowPreviousButton(false)
-            setShowShuffleButton(false)
-            setShowVrButton(false)
+            useController = false // our own Compose controls (PlayerOverlay.kt) follow the app theme
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             setShutterBackgroundColor(Color.BLACK)
             setKeepContentOnPlayerReset(false)
@@ -116,7 +99,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         overlay = ComposeView(this).apply {
-            setContent { FilmografoTheme { PlayerOverlay(ui, onPlayNext = ::playNext, onCancelNext = ::cancelUpNext) } }
+            setContent { FilmografoTheme { PlayerOverlay(ui, this@PlayerActivity) } }
         }
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -158,14 +141,22 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- loading
     private suspend fun start(itemId: Long, fileId: Long?, fromStart: Boolean) {
-        ui.loading = true; ui.error = null; ui.upNext = null
+        ui.loading = true; ui.error = null; ui.upNext = null; ui.controls = false
         val d = try { Graph.api.item(itemId) } catch (e: Exception) {
             ui.error = "Impossibile caricare il titolo: ${e.message}"; delay(4000); finish(); return
         }
         val f = d.files.firstOrNull { it.id == fileId } ?: d.files.firstOrNull { it.id == d.resume?.fileId } ?: d.files.firstOrNull()
         if (f == null) { ui.error = "Nessun file disponibile"; delay(3000); finish(); return }
         detail = d; file = f
-        ui.title = if (d.type == "episode") "${d.showTitle ?: ""} · S%02dE%02d · ${d.title}".format(d.season ?: 0, d.episode ?: 0) else d.title
+        if (d.type == "episode") {
+            ui.title = d.showTitle ?: d.title
+            ui.subtitle = "S%02dE%02d · %s".format(d.season ?: 0, d.episode ?: 0, d.title)
+        } else {
+            ui.title = d.title
+            ui.subtitle = listOfNotNull(d.year?.toString(), file?.edition, it.filmografo.tv.ui.formatRuntime(d.runtimeMin)).joinToString(" · ")
+        }
+        ui.backdrop = d.backdrop ?: d.still
+        ui.controls = false; ui.sheet = null
         audioPref = d.resume?.audio?.takeUnless { it == AUTO }; subPref = d.resume?.sub?.takeUnless { it == AUTO }
         tracksApplied = false
         upNextCancelled = false
@@ -174,6 +165,7 @@ class PlayerActivity : ComponentActivity() {
 
         if (Graph.prefs.matchFrameRate && DisplayModes.switchTo(this, f.info.video?.fps)) {
             delay(1500) // let the TV and the receiver re-lock before audio starts
+            awaitHdmiAudio()
         }
 
         val subs = f.externalSubs.mapNotNull { s ->
@@ -202,6 +194,18 @@ class PlayerActivity : ComponentActivity() {
         startLoop()
     }
 
+    /**
+     * While HDMI re-syncs after a refresh-rate switch the Shield briefly reports "PCM only". Tracks chosen in
+     * that window would be decoded instead of bitstreamed, so wait (max 4 s) until the receiver's formats are back.
+     */
+    private suspend fun awaitHdmiAudio() {
+        repeat(16) {
+            val caps = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(this)
+            if (caps.supportsEncoding(C.ENCODING_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3)) return
+            delay(250)
+        }
+    }
+
     private fun computeUpNextAt(d: Detail, f: MediaFile): Long {
         if (d.type != "episode" || d.next == null) return Long.MAX_VALUE
         val dur = f.info.durationMs
@@ -223,7 +227,13 @@ class PlayerActivity : ComponentActivity() {
         loopJob = lifecycleScope.launch {
             var lastReport = System.currentTimeMillis()
             while (isActive) {
-                delay(500)
+                delay(if (ui.controls) 250 else 500)
+                ui.playing = player.isPlaying
+                ui.position = player.currentPosition.coerceAtLeast(0)
+                ui.duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: (file?.info?.durationMs ?: 0)
+                ui.buffered = if (ui.duration > 0) player.bufferedPosition.toFloat() / ui.duration else 0f
+                if (ui.controls && ui.sheet == null && player.isPlaying &&
+                    System.currentTimeMillis() - ui.controlsShownAt > CONTROLS_TIMEOUT_MS) hideControls()
                 if (ui.showStats) ui.stats = stats.lines(player)
                 if (player.isPlaying && System.currentTimeMillis() - lastReport > 10_000) {
                     report(); lastReport = System.currentTimeMillis()
@@ -261,7 +271,7 @@ class PlayerActivity : ComponentActivity() {
         reportScope.launch { runCatching { Graph.api.progress(d.id, body) } }
     }
 
-    private fun playNext() {
+    override fun playNext() {
         val next = detail?.next ?: return
         report(finished = true)
         upNextCancelled = true // stop the loop from firing again while the next episode loads
@@ -270,7 +280,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch { start(next.id, null, fromStart = false) }
     }
 
-    private fun cancelUpNext() {
+    override fun cancelNext() {
         upNextCancelled = true
         ui.upNext = null
         playerView.requestFocus()
@@ -280,6 +290,7 @@ class PlayerActivity : ComponentActivity() {
     private val listener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
             if (tracks.groups.isEmpty()) return
+            ui.sheet?.let { ui.options = trackOptions(it) }
             if (!tracksApplied) {
                 val autoAudio = TrackRules.chooseAudio(tracks, null, detail?.originalLanguage)
                 val autoText = TrackRules.chooseText(tracks, autoAudio?.format, null)
@@ -313,25 +324,122 @@ class PlayerActivity : ComponentActivity() {
     // ---------------------------------------------------------------- remote control
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (ui.upNext != null) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { cancelUpNext(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { cancelNext(); return true }
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
             return super.dispatchKeyEvent(event)
         }
-        val controllerVisible = playerView.isControllerFullyVisible
-        if (event.action == KeyEvent.ACTION_DOWN && !controllerVisible) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> { player.seekBack(); playerView.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { player.seekForward(); playerView.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> {
-                    ui.showStats = !ui.showStats; ui.stats = stats.lines(player); return true
-                }
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val code = event.keyCode
+        // Media keys work in every state.
+        if (down) when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { playPause(); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(30_000); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); showControls(); return true }
+        }
+        if (ui.sheet != null) {
+            if (code == KeyEvent.KEYCODE_BACK) { if (!down) { ui.sheet = null; touched() }; return true }
+            return super.dispatchKeyEvent(event)
+        }
+        if (ui.controls) {
+            if (code == KeyEvent.KEYCODE_BACK) { if (!down) hideControls(); return true }
+            touched()
+            return super.dispatchKeyEvent(event)
+        }
+        // Controls hidden.
+        if (down) when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-10_000); showControls(); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(30_000); showControls(); return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
+        }
+        if (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    // ---------------------------------------------------------------- PlayerActions (used by the overlay)
+    private fun showControls() {
+        if (ui.loading || ui.upNext != null) return
+        ui.controlsShownAt = System.currentTimeMillis()
+        ui.controls = true
+        playerView.subtitleView?.setBottomPaddingFraction(0.24f) // keep subtitles above the controls
+    }
+
+    private fun hideControls() {
+        ui.controls = false
+        playerView.subtitleView?.setBottomPaddingFraction(0.06f)
+        ui.sheet = null
+        playerView.requestFocus()
+    }
+
+    override fun touched() { ui.controlsShownAt = System.currentTimeMillis() }
+
+    override fun playPause() {
+        if (player.isPlaying) player.pause() else player.play()
+        ui.playing = !ui.playing
+    }
+
+    override fun seekBy(ms: Long) {
+        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        player.seekTo((player.currentPosition + ms).coerceIn(0, (dur - 1000).coerceAtLeast(0)))
+        ui.position = player.currentPosition
+    }
+
+    override fun toggleStats() {
+        ui.showStats = !ui.showStats
+        ui.stats = stats.lines(player)
+    }
+
+    override fun openSheet(kind: String) {
+        touched()
+        ui.options = trackOptions(kind)
+        ui.sheet = kind
+    }
+
+    /** Audio / subtitle choices labelled with what ffprobe found on the NAS (e.g. "TrueHD Atmos 7.1"). */
+    private fun trackOptions(kind: String): List<TrackOption> {
+        val info = file?.info
+        val type = if (kind == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+        val groups = player.currentTracks.groups.filter { it.type == type }
+        val out = mutableListOf<TrackOption>()
+        if (type == C.TRACK_TYPE_TEXT) {
+            val none = groups.none { g -> (0 until g.length).any { g.isTrackSelected(it) } }
+            out += TrackOption("Nessuno", null, none) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                ui.options = trackOptions(kind)
             }
         }
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && controllerVisible) {
-            if (event.action == KeyEvent.ACTION_UP) playerView.hideController()
-            return true
+        var embedded = 0
+        for (g in groups) for (i in 0 until g.length) {
+            val f = g.getTrackFormat(i)
+            val external = f.id?.contains("ext-") == true
+            val (title, detail) = if (type == C.TRACK_TYPE_AUDIO) {
+                val a = info?.audio?.getOrNull(embedded)
+                val lang = langName(a?.lang ?: f.language)
+                (a?.label?.let { "$lang · $it" } ?: lang) to listOfNotNull(
+                    if (a?.commentary == true) "Commento" else null, a?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
+            } else if (external) {
+                (f.label ?: langName(f.language)) to "File esterno"
+            } else {
+                val sInfo = info?.subs?.getOrNull(embedded)
+                val lang = langName(sInfo?.lang ?: f.language)
+                val extra = listOfNotNull(if (sInfo?.forced == true) "forzati" else null, if (sInfo?.sdh == true) "SDH" else null)
+                (if (extra.isEmpty()) lang else "$lang (${extra.joinToString(", ")})") to
+                    listOfNotNull(sInfo?.format, sInfo?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
+            }
+            if (!external) embedded++
+            if (!g.isTrackSupported(i, true)) continue
+            out += TrackOption(title, detail, g.isTrackSelected(i)) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(type, false)
+                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                ui.options = trackOptions(kind)
+            }
         }
-        return playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+        return out
     }
 
     private var resumeOnStart = false

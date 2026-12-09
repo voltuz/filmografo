@@ -1,12 +1,16 @@
 package it.filmografo.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,10 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,22 +35,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.focusable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
+import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import it.filmografo.tv.Graph
@@ -59,7 +64,7 @@ fun DetailScreen(nav: Nav, id: Long) {
     val tick = rememberRefreshTick()
     var reload by remember { mutableIntStateOf(0) }
     Loaded(load(id, tick, reload) { Graph.api.item(id) }) { d ->
-        DetailContent(nav, d, onChanged = { reload++ })
+        MinimalScrolling { DetailContent(nav, d, onChanged = { reload++ }) }
     }
 }
 
@@ -70,67 +75,56 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     var fileIndex by remember(d.id) {
         mutableIntStateOf(d.files.indexOfFirst { it.id == d.resume?.fileId }.coerceAtLeast(0))
     }
+    var pickVersion by remember { mutableStateOf(false) }
     val file = d.files.getOrNull(fileIndex)
     val resumeMs = d.resume?.positionMs ?: 0L
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(d.backdrop ?: d.still)
-        LazyColumn(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 48.dp),
+        LazyColumn(contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 if (d.type == "episode") {
-                    Text("${d.showTitle ?: ""}  ·  S%02dE%02d".format(d.season ?: 0, d.episode ?: 0),
-                        color = Gold, style = MaterialTheme.typography.titleMedium)
+                    Text("${d.showTitle ?: ""}  ·  Stagione ${d.season ?: 0}, episodio ${d.episode ?: 0}",
+                        color = pal.accent, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
                 }
-                Text(d.title, style = MaterialTheme.typography.displaySmall, color = Paper, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp))
+                Text(d.title, style = MaterialTheme.typography.displaySmall, color = pal.text, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.dp))
                 if (d.originalTitle != null && d.originalTitle != d.title) {
-                    Text(d.originalTitle, color = Muted, fontStyle = FontStyle.Italic)
+                    Text(d.originalTitle, color = pal.muted, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp)
                 }
-            }
-            item {
-                val meta = listOfNotNull(
+                Spacer(Modifier.height(14.dp))
+                MetaLine(listOf(
                     d.year?.toString(), formatRuntime(d.runtimeMin), d.genres.take(3).joinToString(", ").ifEmpty { null },
-                    d.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
-                    if (d.criterion) "Criterion" else null,
-                ).joinToString("   ·   ")
-                Text(meta, color = Paper.copy(alpha = 0.8f))
+                    d.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, if (d.criterion) "Criterion" else null,
+                ))
                 if (d.directors.isNotEmpty()) {
                     Text((if (d.type == "movie") "Regia di " else "Creata da ") + d.directors.joinToString(", "),
-                        color = Muted, modifier = Modifier.padding(top = 4.dp))
+                        color = pal.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
                 }
-                file?.let { Badges(it.info.badges, Modifier.padding(top = 10.dp)) }
-            }
-            item {
-                d.tagline?.let { Text(it, color = Gold.copy(alpha = 0.9f), fontStyle = FontStyle.Italic) }
+                file?.let { Badges(it.info.badges, Modifier.padding(top = 14.dp)) }
+                Spacer(Modifier.height(16.dp))
+                d.tagline?.let {
+                    Text(it, color = pal.accent, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 820.dp).padding(bottom = 6.dp))
+                }
                 d.overview?.let {
-                    Text(it, color = Paper.copy(alpha = 0.9f), maxLines = 6, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 820.dp).padding(top = 6.dp),
-                        style = MaterialTheme.typography.bodyLarge)
+                    Text(it, color = pal.text.copy(alpha = 0.88f), maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 820.dp), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
                 }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                // Title, details and buttons form one block, so focusing Play keeps the title on screen.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)) {
                     if (file == null) {
-                        Text("File non disponibile", color = Muted)
+                        Text("File non disponibile", color = pal.muted)
                     } else {
-                        Button(onClick = { nav.play(d.id, file.id) }, modifier = Modifier.focusRequester(playFocus)) {
-                            Icon(Icons.Default.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
-                            Text(if (resumeMs > 0) "  Riprendi da ${formatTime(resumeMs)}" else "  Riproduci")
-                        }
-                        if (resumeMs > 0) {
-                            OutlinedButton(onClick = { nav.play(d.id, file.id, fromStart = true) }) {
-                                Icon(Icons.Default.Replay, null, Modifier.size(ButtonDefaults.IconSize))
-                                Text("  Dall'inizio")
-                            }
-                        }
-                        if (d.files.size > 1) {
-                            OutlinedButton(onClick = { fileIndex = (fileIndex + 1) % d.files.size }) {
-                                Text("Versione ${fileIndex + 1}/${d.files.size}: ${file.edition ?: file.info.badges.take(2).joinToString(" ")}")
-                            }
-                        }
+                        PillButton(if (resumeMs > 0) "Riprendi da ${formatTime(resumeMs)}" else "Riproduci",
+                            { nav.play(d.id, file.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
+                        if (resumeMs > 0) PillButton("Dall'inizio", { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
+                        if (d.files.size > 1) PillButton(file.edition ?: "Versione ${fileIndex + 1}", { pickVersion = true },
+                            icon = Icons.Outlined.Layers)
                     }
-                    OutlinedButton(onClick = {
+                    PillButton(if (d.inWatchlist) "In lista" else "Da vedere", {
                         scope.launch {
                             runCatching {
                                 if (d.inWatchlist) Graph.api.removeFromList(Api.WATCHLIST, d.id)
@@ -138,66 +132,87 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                             }
                             onChanged()
                         }
-                    }) {
-                        Icon(if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, null, Modifier.size(ButtonDefaults.IconSize))
-                        Text(if (d.inWatchlist) "  In lista" else "  Da vedere")
-                    }
-                    OutlinedButton(onClick = {
+                    }, icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
+                    PillButton(if (d.watched) "Visto" else "Segna come visto", {
                         scope.launch { runCatching { Graph.api.setWatched(d.id, !d.watched) }; onChanged() }
-                    }) {
-                        Icon(if (d.watched) Icons.Default.VisibilityOff else Icons.Default.Visibility, null,
-                            Modifier.size(ButtonDefaults.IconSize))
-                        Text(if (d.watched) "  Segna come non visto" else "  Segna come visto")
-                    }
-                    if (d.type == "episode" && d.showId != null) {
-                        OutlinedButton(onClick = { nav.show(d.showId) }) {
-                            Icon(Icons.Default.Tv, null, Modifier.size(ButtonDefaults.IconSize))
-                            Text("  Serie")
-                        }
-                    }
+                    }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
+                    if (d.type == "episode" && d.showId != null) PillButton("Serie", { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
                 }
             }
             if (file != null) item { TechInfo(file) }
             if (d.collection != null) item {
-                OutlinedButton(onClick = { nav.collection("saga:${d.collection}") }) { Text("Saga: ${d.collection}") }
+                PillButton("Saga: ${d.collection}", { nav.collection("saga:${d.collection}") })
             }
             if (d.cast.isNotEmpty()) item { CastRow(d) }
         }
     }
+    if (pickVersion) {
+        VersionDialog(d.files, fileIndex, onPick = { fileIndex = it; pickVersion = false }, onDismiss = { pickVersion = false })
+    }
     RequestFocusOnce(playFocus, d.id)
+}
+
+@Composable
+private fun VersionDialog(files: List<MediaFile>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(620.dp).background(pal.surface, CardShape).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Scegli la versione", style = MaterialTheme.typography.headlineSmall, color = pal.text)
+            Spacer(Modifier.height(4.dp))
+            files.forEachIndexed { i, f ->
+                Tile({ onPick(i) }, Modifier.fillMaxWidth().let { if (i == current) it.focusRequester(first) else it },
+                    focusedScale = 1.02f, container = if (i == current) pal.surfaceHigh else pal.surface) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(f.edition ?: "Versione ${i + 1}", color = pal.text, style = MaterialTheme.typography.titleMedium)
+                            Text(f.info.badges.joinToString(" · ") + "  ·  " + "%.1f GB".format(f.size / 1e9),
+                                color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
+                        }
+                        if (i == current) Icon(Icons.Default.Check, null, tint = pal.accent)
+                    }
+                }
+            }
+        }
+    }
+    RequestFocusOnce(first)
 }
 
 @Composable
 private fun TechInfo(file: MediaFile) {
     val i = file.info
     Column(
-        Modifier.padding(top = 10.dp).background(Panel.copy(alpha = 0.75f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .padding(16.dp).widthIn(max = 1000.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.padding(top = 12.dp).widthIn(max = 1000.dp).background(pal.surface.copy(alpha = 0.82f), CardShape)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         i.video?.let { v ->
-            val dv = v.dv?.let { " · Dolby Vision P${it.profile}" + if (it.el) " (FEL/MEL)" else "" } ?: ""
+            val dv = v.dv?.let { " · Dolby Vision P${it.profile}" + if (it.el) " (doppio strato)" else "" } ?: ""
             val hdr = v.hdr.filter { it != "DV" }.joinToString(" ")
             InfoLine("Video", listOfNotNull(
                 codecName(v.codec), v.bitDepth?.let { "$it-bit" }, if (v.width != null) "${v.width}×${v.height}" else null,
-                v.fps?.let { "%.3f fps".format(it).replace(".000", "") }, hdr.ifEmpty { "SDR" },
+                v.fps?.let { "%.3f fps".format(it).replace(",000", "").replace(".000", "") }, hdr.ifEmpty { "SDR" },
             ).joinToString(" · ") + dv)
         }
         val main = i.audio.filterNot { it.commentary }
-        if (main.isNotEmpty()) InfoLine("Audio", main.joinToString("   |   ") { "${it.label} ${langName(it.lang)}" })
-        val subs = i.subs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""} ${it.format}" } +
-            file.externalSubs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""} ${it.codec.uppercase()} esterni" }
+        if (main.isNotEmpty()) InfoLine("Audio", main.joinToString("   ·   ") { "${it.label} ${langName(it.lang)}" })
+        val subs = i.subs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""}" } +
+            file.externalSubs.map { "${langName(it.lang)}${if (it.forced) " (forzati)" else ""} esterni" }
         if (subs.isNotEmpty()) InfoLine("Sottotitoli", subs.distinct().joinToString(", "))
-        InfoLine("File", "${file.name}  ·  ${"%.1f".format(file.size / 1e9)} GB" +
-            (i.bitrate?.let { "  ·  ${it / 1_000_000} Mb/s" } ?: ""))
+        InfoLine("File", "${"%.1f".format(file.size / 1e9)} GB" + (i.bitrate?.let { "  ·  ${it / 1_000_000} Mb/s" } ?: "") +
+            "  ·  ${file.name}")
     }
 }
 
 @Composable
 private fun InfoLine(label: String, value: String) {
     Row {
-        Text(label, color = Gold, fontSize = 13.sp, modifier = Modifier.width(100.dp))
-        Text(value, color = Paper.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, color = pal.accent, fontSize = 13.sp, fontFamily = Sans, fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(110.dp))
+        Text(value, color = pal.text.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = Sans, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -208,20 +223,25 @@ fun codecName(c: String?) = when (c) {
 
 @Composable
 private fun CastRow(d: Detail) {
-    Column {
-        Text("Cast", style = MaterialTheme.typography.titleMedium, color = Paper, modifier = Modifier.padding(bottom = 8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.padding(top = 8.dp)) {
+        SectionTitle("Cast", Modifier.padding(bottom = 10.dp))
+        LazyRow(Modifier.rowFocus(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             items(d.cast) { c ->
                 var focused by remember { mutableStateOf(false) }
-                Column(Modifier.width(110.dp).onFocusChanged { focused = it.isFocused }.focusable()
-                    .background(if (focused) Paper.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
-                        androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(4.dp)) {
-                    Box(Modifier.size(90.dp).clip(CircleShape).background(Panel)) {
+                Column(
+                    Modifier.width(112.dp).onFocusChanged { focused = it.isFocused }.focusable()
+                        .background(if (focused) pal.surfaceHigh else Color.Transparent, CardShape).padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(92.dp).clip(CircleShape).background(pal.surfaceHigh)) {
                         if (c.profile != null) AsyncImage(img(c.profile), null, contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize())
                     }
-                    Text(c.name ?: "", color = Paper, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(c.character ?: "", color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    Text(c.name ?: "", color = pal.text, fontSize = 13.sp, fontFamily = Sans, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(c.character ?: "", color = pal.muted, fontSize = 12.sp, fontFamily = Sans, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -101,6 +101,8 @@ def card(r, p=None, badges=None, stats=None, parent=None) -> dict:
         "still": img("still", r["still"]),
         "badges": badges or [],
         "overview": r["overview"],
+        "runtime_min": r["runtime_min"],
+        "genres": db.loads(r["genres"], [])[:2],
         "progress": 0.0,
         "position_ms": 0,
         "watched": False,

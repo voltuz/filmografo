@@ -2,44 +2,61 @@ package it.filmografo.tv.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.FilterChip
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -49,25 +66,41 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
+private fun gridPadding() = PaddingValues(start = 56.dp, end = 56.dp, bottom = 56.dp, top = LocalTopInset.current + 8.dp)
+
+@Composable
 fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit = {}) {
-    val first = remember { FocusRequester() }
-    Column(Modifier.fillMaxSize()) {
-        header()
+    val memory = rememberFocusMemory()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(156.dp),
+        contentPadding = gridPadding(),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) { header() }
         if (cards.isEmpty()) {
-            CenterText("Niente da mostrare.")
-            return@Column
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            items(cards, key = { it.id }) { c ->
-                PosterCard(c, { nav.open(c) }, focusRequester = if (c == cards.first()) first else null)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("Niente da mostrare.", color = pal.muted, modifier = Modifier.padding(top = 40.dp))
             }
         }
-        RequestFocusOnce(first, cards.size)
+        items(cards, key = { it.id }) { c ->
+            PosterCard(c, { nav.open(c) }, focusRequester = memory.requesterFor(c.id, c == cards.first()),
+                onFocus = { memory.id = it.id })
+        }
+    }
+    if (cards.isNotEmpty()) RestoreFocus(memory, cards.size)
+}
+
+@Composable
+private fun GridHeader(title: String, subtitle: String? = null, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(end = 20.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge, color = pal.text)
+            subtitle?.let { Text(it, color = pal.muted, style = MaterialTheme.typography.bodyMedium) }
+        }
+        trailing()
     }
 }
 
@@ -79,14 +112,8 @@ fun MoviesScreen(nav: Nav) {
     val tick = rememberRefreshTick()
     Loaded(load(sort, tick) { Graph.api.movies(sort) }) { movies ->
         PosterGrid(movies, nav) {
-            Row(Modifier.padding(start = 48.dp, top = 32.dp, bottom = 8.dp, end = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Film", style = MaterialTheme.typography.headlineMedium, color = Paper,
-                    modifier = Modifier.padding(end = 24.dp))
-                sorts.forEach { (key, label) ->
-                    FilterChip(selected = sort == key, onClick = { sort = key }) { Text(label) }
-                }
-                Text("${movies.size} titoli", color = Muted, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            GridHeader("Film", "${movies.size} titoli") {
+                sorts.forEach { (key, label) -> PillButton(label, { sort = key }, selected = sort == key) }
             }
         }
     }
@@ -96,7 +123,7 @@ fun MoviesScreen(nav: Nav) {
 fun ShowsScreen(nav: Nav) {
     val tick = rememberRefreshTick()
     Loaded(load(tick) { Graph.api.shows() }) { shows ->
-        PosterGrid(shows, nav) { ScreenTitle("Serie TV") }
+        PosterGrid(shows, nav) { GridHeader("Serie TV", "${shows.size} serie") }
     }
 }
 
@@ -104,34 +131,28 @@ fun ShowsScreen(nav: Nav) {
 fun CollectionsScreen(nav: Nav) {
     Loaded(load(Unit) { Graph.api.collections() }) { cols ->
         val first = remember { FocusRequester() }
-        Column(Modifier.fillMaxSize()) {
-            ScreenTitle("Collezioni")
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(260.dp),
-                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                items(cols, key = { it.id }) { c ->
-                    Column {
-                        Card(
-                            onClick = { nav.collection(c.id) },
-                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                                .let { if (c == cols.first()) it.then(Modifier.focusRequesterSafe(first)) else it },
-                            shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
-                            border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Gold))),
-                        ) {
-                            Row(Modifier.fillMaxSize().background(Panel)) {
-                                c.posters.take(4).forEach { p ->
-                                    AsyncImage(model = img(p), contentDescription = null, contentScale = ContentScale.Crop,
-                                        modifier = Modifier.weight(1f).fillMaxSize())
-                                }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(300.dp),
+            contentPadding = gridPadding(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { GridHeader("Collezioni", "Registi, saghe, generi e decenni") }
+            items(cols, key = { it.id }) { c ->
+                Column {
+                    Tile({ nav.collection(c.id) }, Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .let { if (c == cols.first()) it.focusRequester(first) else it }, focusedScale = 1.05f) {
+                        Row(Modifier.fillMaxSize()) {
+                            c.posters.take(4).forEach { p ->
+                                AsyncImage(img(p), null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
                             }
                         }
-                        Text(c.title, color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp))
-                        Text("${kindLabel(c.kind)} · ${c.count} film", color = Muted, fontSize = 12.sp)
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Text(c.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), color = pal.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${kindLabel(c.kind)} · ${c.count} film", color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
                 }
             }
         }
@@ -144,40 +165,54 @@ private fun kindLabel(kind: String) = when (kind) {
     "criterion" -> "Edizioni"; else -> kind
 }
 
-fun Modifier.focusRequesterSafe(fr: FocusRequester) = this.focusRequester(fr)
-
 @Composable
 fun CollectionScreen(nav: Nav, id: String) {
     val tick = rememberRefreshTick()
-    val title = remember(id) { id.substringAfter(":").ifEmpty { "Criterion Collection" } }
+    val title = if (id == "criterion") "Criterion Collection" else id.substringAfter(":")
     Loaded(load(id, tick) { Graph.api.collection(id) }) { cards ->
-        PosterGrid(cards, nav) { ScreenTitle(if (id == "criterion") "Criterion Collection" else title) }
+        PosterGrid(cards, nav) { GridHeader(title, "${cards.size} film") }
     }
 }
 
 @Composable
 fun ListsScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    var reload by remember { mutableStateOf(0) }
+    var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var newName by remember { mutableStateOf("") }
     Loaded(load(tick, reload) { Graph.api.lists() }) { lists ->
         val first = remember { FocusRequester() }
-        Column(Modifier.fillMaxSize().padding(bottom = 32.dp)) {
-            ScreenTitle("Liste")
-            Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                lists.forEach { l ->
-                    Button(onClick = { nav.list(l.id) },
-                        modifier = Modifier.width(420.dp).let { if (l == lists.first()) it.focusRequesterSafe(first) else it }) {
-                        Text("${l.name}  ·  ${l.count}")
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(300.dp),
+            contentPadding = gridPadding(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { GridHeader("Liste", "Le tue raccolte personali") }
+            items(lists, key = { it.id }) { l ->
+                Tile({ nav.list(l.id) }, Modifier.fillMaxWidth().height(96.dp)
+                    .let { if (l == lists.first()) it.focusRequester(first) else it }, focusedScale = 1.04f,
+                    container = pal.surfaceHigh) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Outlined.List, null, tint = pal.accent, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(l.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = pal.text)
+                            Text(if (l.count == 1) "1 titolo" else "${l.count} titoli", color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
-                    TvTextField(newName, { newName = it }, "Nuova lista…", Modifier.width(300.dp))
-                    Button(onClick = {
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val create = {
                         val n = newName.trim()
                         if (n.isNotEmpty()) scope.launch { runCatching { Graph.api.createList(n) }; newName = ""; reload++ }
-                    }) { Text("Crea") }
+                    }
+                    TvTextField(newName, { newName = it }, "Nome della nuova lista", Modifier.width(380.dp), onDone = { create() })
+                    PillButton("Crea lista", { create() }, icon = Icons.Default.Add)
                 }
             }
         }
@@ -188,10 +223,19 @@ fun ListsScreen(nav: Nav) {
 @Composable
 fun ListScreen(nav: Nav, id: Long) {
     val tick = rememberRefreshTick()
+    val scope = rememberCoroutineScope()
     val lists = load(Unit) { Graph.api.lists() }
     val name = (lists as? Load.Ok)?.value?.firstOrNull { it.id == id }?.name ?: "Lista"
     Loaded(load(id, tick) { Graph.api.list(id) }) { cards ->
-        PosterGrid(cards, nav) { ScreenTitle(name) }
+        PosterGrid(cards, nav) {
+            GridHeader(name, if (cards.size == 1) "1 titolo" else "${cards.size} titoli") {
+                if (id != it.filmografo.tv.data.Api.WATCHLIST) {
+                    PillButton("Elimina lista", {
+                        scope.launch { runCatching { Graph.api.deleteList(id) }; nav.back() }
+                    }, icon = androidx.compose.material.icons.Icons.Default.Delete)
+                }
+            }
+        }
     }
 }
 
@@ -205,47 +249,76 @@ fun SearchScreen(nav: Nav) {
         delay(300)
         results = runCatching { Graph.api.search(query) }.getOrDefault(emptyList())
     }
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Cerca")
-        TvTextField(query, { query = it }, "Titolo, regista o attore", Modifier.padding(horizontal = 48.dp).width(560.dp)
-            .focusRequesterSafe(field))
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(48.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            items(results, key = { it.id }) { c -> PosterCard(c, { nav.open(c) }) }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(156.dp),
+        contentPadding = gridPadding(),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(top = 8.dp)) {
+                Text("Cerca", style = MaterialTheme.typography.headlineLarge, color = pal.text)
+                Spacer(Modifier.height(14.dp))
+                TvTextField(query, { query = it }, "Titolo, regista o attore", Modifier.width(640.dp).focusRequester(field),
+                    leading = { Icon(Icons.Outlined.Search, null, tint = pal.muted, modifier = Modifier.size(22.dp)) })
+                if (query.isNotBlank() && results.isEmpty()) {
+                    Text("Nessun risultato per “$query”", color = pal.muted, modifier = Modifier.padding(top = 18.dp))
+                }
+            }
         }
+        items(results, key = { it.id }) { c -> PosterCard(c, { nav.open(c) }) }
     }
     RequestFocusOnce(field)
 }
 
-/** Simple D-pad friendly text field (opens the on-screen keyboard on select). */
+/** Pill-shaped, D-pad friendly text field (Select opens the on-screen keyboard). */
 @Composable
-fun TvTextField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-                password: Boolean = false) {
+fun TvTextField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    password: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+    onDone: (() -> Unit)? = null,
+) {
     var focused by remember { mutableStateOf(false) }
-    Box(
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    Row(
         modifier
-            .background(if (focused) Paper.copy(alpha = 0.16f) else Panel, RoundedCornerShape(8.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .background(if (focused) pal.surfaceHigh else pal.surface, PillShape)
+            .border(BorderStroke(2.dp, if (focused) pal.accent else pal.hairline), PillShape)
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.foundation.text.BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Paper),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Gold),
-            visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation()
-            else androidx.compose.ui.text.input.VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-            decorationBox = { inner ->
-                if (value.isEmpty()) Text(placeholder, color = Muted)
-                inner()
-            },
-        )
+        if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
+        Box(Modifier.weight(1f)) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = pal.text, fontSize = 18.sp),
+                cursorBrush = SolidColor(pal.accent),
+                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onDone?.invoke() ?: focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                    // On a TV the arrows move between controls, never the text cursor.
+                    .onPreviewKeyEvent { e ->
+                        val dir = when (e.key) {
+                            Key.DirectionLeft -> FocusDirection.Left; Key.DirectionRight -> FocusDirection.Right
+                            Key.DirectionUp -> FocusDirection.Up; Key.DirectionDown -> FocusDirection.Down
+                            else -> null
+                        }
+                        if (dir != null && e.type == KeyEventType.KeyDown) focusManager.moveFocus(dir)
+                        dir != null
+                    },
+                decorationBox = { inner ->
+                    if (value.isEmpty()) Text(placeholder, color = pal.muted, fontSize = 18.sp, fontFamily = Sans)
+                    inner()
+                },
+            )
+        }
     }
 }

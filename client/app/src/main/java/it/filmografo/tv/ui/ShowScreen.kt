@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,12 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.FilterChip
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import it.filmografo.tv.Graph
 import it.filmografo.tv.data.Card
@@ -50,52 +47,47 @@ fun ShowScreen(nav: Nav, id: Long) {
         }
         val episodes = load(id, season, tick, reload) { Graph.api.season(id, season) }
         var focused by remember { mutableStateOf<Card?>(null) }
+        val current = show.seasons.firstOrNull { it.season == season }
 
         Box(Modifier.fillMaxSize()) {
             Backdrop(show.backdrop)
-            Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
-                Column(Modifier.padding(horizontal = 48.dp)) {
-                    Text(show.title, style = MaterialTheme.typography.displaySmall, color = Paper, maxLines = 1)
-                    val meta = listOfNotNull(
+            Column(Modifier.fillMaxSize().padding(top = 56.dp)) {
+                Column(Modifier.padding(horizontal = 56.dp)) {
+                    Text(show.title, style = MaterialTheme.typography.displayMedium, color = pal.text, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    MetaLine(listOf(
                         show.year?.toString(), show.genres.take(3).joinToString(", ").ifEmpty { null },
-                        show.episodeCount?.let { "${show.watchedCount ?: 0}/$it episodi visti" },
-                    ).joinToString("   ·   ")
-                    Text(meta, color = Paper.copy(alpha = 0.8f), modifier = Modifier.padding(top = 4.dp))
-                    val text = focused?.overview ?: show.overview
-                    text?.let {
-                        Text(it, color = Paper.copy(alpha = 0.9f), maxLines = 4, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 10.dp).widthIn(max = 820.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 18.dp)) {
+                        show.episodeCount?.let { "${show.watchedCount ?: 0} di $it episodi visti" },
+                    ), Modifier.padding(top = 6.dp))
+                    val text = focused?.let { f -> f.overview?.let { "${f.episodeCode} · ${f.title} — $it" } } ?: show.overview
+                    Text(text ?: "", color = pal.text.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp).widthIn(max = 820.dp).height(78.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)) {
                         show.nextUp?.let { nu ->
-                            Button(onClick = { nav.play(nu.id) }, modifier = Modifier.focusRequester(playFocus)) {
-                                Icon(Icons.Default.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
-                                val verb = if (nu.positionMs > 0) "Riprendi" else "Riproduci"
-                                Text("  $verb ${nu.episodeCode}")
-                            }
+                            PillButton("${if (nu.positionMs > 0) "Riprendi" else "Riproduci"} ${nu.episodeCode}",
+                                { nav.play(nu.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
                         }
-                        OutlinedButton(onClick = {
-                            scope.launch { runCatching { Graph.api.setWatched(id, true, season) }; reload++ }
-                        }) { Text("Stagione vista") }
-                        OutlinedButton(onClick = {
-                            scope.launch { runCatching { Graph.api.setWatched(id, false, season) }; reload++ }
-                        }) { Text("Stagione non vista") }
+                        val allSeen = current != null && current.episodeCount > 0 && current.watchedCount == current.episodeCount
+                        PillButton(if (allSeen) "Stagione vista" else "Segna stagione come vista", {
+                            scope.launch { runCatching { Graph.api.setWatched(id, !allSeen, season) }; reload++ }
+                        }, icon = if (allSeen) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = allSeen)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 20.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 26.dp)) {
                         show.seasons.forEach { s ->
-                            FilterChip(selected = s.season == season, onClick = { season = s.season }) {
-                                Text("${s.title}  ${s.watchedCount}/${s.episodeCount}")
-                            }
+                            PillButton("${s.title}  ${s.watchedCount}/${s.episodeCount}", { season = s.season },
+                                selected = s.season == season)
                         }
                     }
                 }
                 when (val e = episodes) {
                     is Load.Ok -> LazyRow(
-                        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.rowFocus(),
+                        contentPadding = PaddingValues(horizontal = 56.dp, vertical = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         items(e.value, key = { it.id }) { ep ->
-                            WideCard(ep, onClick = { nav.item(ep.id) }, width = 300.dp, onFocus = { focused = it })
+                            WideCard(ep, onClick = { nav.item(ep.id) }, width = 320.dp, showShowTitle = false,
+                                onFocus = { focused = it })
                         }
                     }
                     else -> Unit
