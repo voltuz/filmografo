@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -159,7 +160,8 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
 @Composable
 private fun VersionDialog(files: List<MediaFile>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss) {
+    // No platform width cap: the rows (quality · length · size) need the full width to stay on one line.
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.width(620.dp).background(pal.surface, CardShape).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -172,7 +174,10 @@ private fun VersionDialog(files: List<MediaFile>, current: Int, onPick: (Int) ->
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(f.edition ?: Lang.s.version(i + 1), color = pal.text, style = MaterialTheme.typography.titleMedium)
-                            Text(f.info.badges.joinToString(" · ") + "  ·  " + String.format(Lang.locale, "%.1f GB", f.size / 1e9),
+                            // Editions differ most in length (Theatrical vs Final Cut): show it next to size and quality.
+                            val runtime = f.info.durationMs.takeIf { it > 0 }?.let { formatRuntime(((it + 30_000) / 60_000).toInt()) }
+                            Text(listOfNotNull(f.info.badges.joinToString(" · ").ifEmpty { null }, runtime,
+                                String.format(Lang.locale, "%.1f GB", f.size / 1e9)).joinToString("  ·  "),
                                 color = pal.muted, fontSize = 13.sp, fontFamily = Sans)
                         }
                         if (i == current) Icon(Icons.Default.Check, null, tint = pal.accent)
