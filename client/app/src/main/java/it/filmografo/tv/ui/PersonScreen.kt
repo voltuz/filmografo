@@ -92,9 +92,11 @@ fun PeopleRow(
     val scope = rememberCoroutineScope()
     Column(modifier.bringIntoViewRequester(wholeRow)
         .onFocusChanged { if (it.hasFocus) scope.launch { wholeRow.bringIntoView() } }
-        .padding(top = 8.dp, bottom = 16.dp)) {
-        SectionTitle(title, Modifier.padding(bottom = 10.dp))
-        LazyRow(Modifier.rowFocus(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        .padding(top = 8.dp)) {
+        SectionTitle(title)
+        // Edge to edge, so the first and last circles have room to lift and glow.
+        RowScrolling { LazyRow(Modifier.bleed(56.dp).rowFocus(), horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 56.dp, vertical = 20.dp)) {
             itemsIndexed(people) { i, p ->
                 val key = rowKey * 1000L + i
                 Tile({ onOpen(key); nav.person(p.id, p.name) },
@@ -110,7 +112,7 @@ fun PeopleRow(
                     }
                 }
             }
-        }
+        } }
     }
 }
 

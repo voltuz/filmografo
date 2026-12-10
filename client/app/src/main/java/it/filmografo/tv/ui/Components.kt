@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -217,33 +218,80 @@ fun img(path: String?): String? = Graph.api.url(path)
  * last screen scrolls it to the very end (so the last button isn't left against the edge).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private class MinimalScroll(private val page: androidx.compose.foundation.ScrollState?, private val top: Float) :
-    androidx.compose.foundation.gestures.BringIntoViewSpec {
+private class MinimalScroll(
+    private val page: androidx.compose.foundation.ScrollState?,
+    private val top: Float,
+    /** Room kept between a focused element and the bottom edge, so its lift and glow aren't cut. */
+    private val bottom: Float,
+) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val trailing = offset + size
+        val end = containerSize - bottom
         if (page != null) {
             val scrolled = page.value.toFloat()
-            if (scrolled + trailing <= containerSize) return -scrolled
+            if (scrolled + trailing <= end) return -scrolled
             val toEnd = page.maxValue - scrolled
             if (offset - toEnd >= top) return toEnd
         }
         return when {
-            offset >= top && trailing <= containerSize -> 0f
-            offset < top && trailing > containerSize -> 0f
-            kotlin.math.abs(offset - top) < kotlin.math.abs(trailing - containerSize) -> offset - top
-            else -> trailing - containerSize
+            offset >= top && trailing <= end -> 0f
+            offset < top && trailing > end -> 0f
+            kotlin.math.abs(offset - top) < kotlin.math.abs(trailing - end) -> offset - top
+            else -> trailing - end
         }
     }
 }
 
-/** Pass the ScrollState of a verticalScroll page to get the snap-to-ends behaviour (see [MinimalScroll]). */
+/** The bring-into-view rule that was in force before a page replaced it with its own vertical one. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private val LocalRowScrollSpec =
+    androidx.compose.runtime.compositionLocalOf<androidx.compose.foundation.gestures.BringIntoViewSpec?> { null }
+
+/**
+ * Gives [content] a vertical bring-into-view rule. The rule is a CompositionLocal, so it would also drive every
+ * horizontal row inside: those wrap themselves in [RowScrolling] to get the normal one back.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun MinimalScrolling(page: androidx.compose.foundation.ScrollState? = null, content: @Composable () -> Unit) {
-    val top = with(androidx.compose.ui.platform.LocalDensity.current) { LocalTopInset.current.toPx() }
-    val spec = remember(page, top) { MinimalScroll(page, top) }
+fun VerticalScrolling(spec: androidx.compose.foundation.gestures.BringIntoViewSpec, content: @Composable () -> Unit) {
+    val outer = LocalRowScrollSpec.current ?: androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec,
+        LocalRowScrollSpec provides outer, content = content)
+}
+
+/** For a horizontal row inside a [VerticalScrolling] page: scroll it with the normal rule, not the page's. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun RowScrolling(content: @Composable () -> Unit) {
+    val outer = LocalRowScrollSpec.current
+    if (outer == null) content()
+    else androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides outer, content = content)
+}
+
+/** Room for a focused element's lift and glow at the edges of a page. */
+val GlowMargin = 20.dp
+
+/** Pass the ScrollState of a verticalScroll page to get the snap-to-ends behaviour (see [MinimalScroll]). */
+@Composable
+fun MinimalScrolling(page: androidx.compose.foundation.ScrollState? = null, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val top = with(density) { (LocalTopInset.current + GlowMargin).toPx() }
+    val bottom = with(density) { GlowMargin.toPx() }
+    val spec = remember(page, top, bottom) { MinimalScroll(page, top, bottom) }
+    VerticalScrolling(spec, content)
+}
+
+/**
+ * Lets a row inside a page padded by [by] on each side reach the screen edges; give the row the same [by] as
+ * horizontal contentPadding, so it starts where it did but its first and last items have room to lift and glow.
+ */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 * extra else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(placeable.width - 2 * extra, placeable.height) { placeable.place(-extra, 0) }
 }
 
 // ---------------------------------------------------------------- shapes & focus style
@@ -473,24 +521,34 @@ fun MediaRow(
     onFocus: (CardData) -> Unit = {},
     /** Holding OK on a card; null = nothing (the card is just clicked). */
     onLongClick: ((CardData) -> Unit)? = null,
+    posterWidth: Dp = 156.dp,
     onClick: (CardData) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        SectionTitle(title, Modifier.padding(start = 56.dp, bottom = 6.dp))
-        LazyRow(
+        // Fixed height: Home places every focused card the same distance under its row's title (RowTitleBand).
+        Box(Modifier.height(RowTitleHeight).padding(start = 56.dp), contentAlignment = Alignment.BottomStart) {
+            SectionTitle(title, Modifier.padding(bottom = 4.dp))
+        }
+        RowScrolling { LazyRow(
             modifier = Modifier.rowFocus(),
-            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 56.dp, vertical = RowGlowPadding),
             horizontalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             items(items, key = { it.id }) { c ->
                 val fr = focusFor?.invoke(c, c == items.first()) ?: if (c == items.first()) firstFocus else null
                 val long = onLongClick?.let { { it(c) } }
                 if (wide || c.isEpisode) WideCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus, onLongClick = long)
-                else PosterCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus, onLongClick = long)
+                else PosterCard(c, { onClick(c) }, width = posterWidth, focusRequester = fr, onFocus = onFocus, onLongClick = long)
             }
-        }
+        } }
     }
 }
+
+/** A [MediaRow]'s title band, and the space above and below its cards for their lift and glow. */
+val RowTitleHeight = 40.dp
+val RowGlowPadding = 18.dp
+/** Distance from the top of a [MediaRow] to the top of its cards. */
+val RowTitleBand = RowTitleHeight + RowGlowPadding
 
 /** Full-bleed backdrop that melts into the background on the left and at the bottom. */
 @Composable

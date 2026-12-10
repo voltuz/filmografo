@@ -88,7 +88,7 @@ fun ShowScreen(nav: Nav, id: Long) {
                     }
                 }
                 when (val e = episodes) {
-                    is Load.Ok -> LazyRow(
+                    is Load.Ok -> RowScrolling { LazyRow(
                         modifier = Modifier.rowFocus(),
                         // Generous top gap: keeps the season pills clear of the episode cards,
                         // which grow and glow on focus.
@@ -99,7 +99,7 @@ fun ShowScreen(nav: Nav, id: Long) {
                             WideCard(ep, onClick = { nav.item(ep.id) }, width = 320.dp, showShowTitle = false,
                                 onFocus = { focused = it })
                         }
-                    }
+                    } }
                     else -> Unit
                 }
                 Column(Modifier.padding(start = 56.dp, end = 56.dp, bottom = 56.dp)) {

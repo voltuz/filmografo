@@ -1,6 +1,10 @@
 package it.filmografo.tv.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -55,6 +59,8 @@ fun HomeScreen(nav: Nav) {
     val tick = rememberRefreshTick()
     val state = load(tick, LibraryRefresh.generation, cacheKey = "home") { Graph.api.home() }
     var focused by remember { mutableStateOf<Card?>(null) }
+    /** The row holding focus: below the first one the hero shrinks, to leave the row room to show whole. */
+    var focusedRow by remember { mutableStateOf<String?>(null) }
     val memory = rememberFocusMemory()
     /** The started title whose "resume / start over" menu is open (long press on its card). */
     var menuFor by remember { mutableStateOf<Card?>(null) }
@@ -72,18 +78,22 @@ fun HomeScreen(nav: Nav) {
             return@Loaded
         }
         val hero = focused ?: home.rows.first().items.firstOrNull()
+        val compact = focusedRow != null && focusedRow != home.rows.first().id
+        val heroHeight by animateDpAsState(if (compact) HERO_COMPACT else HERO_FULL, tween(250), label = "hero")
+        val density = LocalDensity.current
+        val rowsScroll = remember(density) { with(density) { RowUnderTitle(RowTitleBand.toPx()) } }
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(hero?.backdrop ?: hero?.still, transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "backdrop") { Backdrop(it) }
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.padding(top = LocalTopInset.current).height(236.dp)) {
-                    Hero(hero)
+                Box(Modifier.padding(top = LocalTopInset.current).height(heroHeight)) {
+                    Hero(hero, compact)
                     // Up from the first row lands here, then on the tab bar.
                     RefreshButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 56.dp))
                 }
-                LazyColumn(
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 56.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                VerticalScrolling(rowsScroll) { LazyColumn(
+                    contentPadding = PaddingValues(bottom = 56.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(home.rows, key = { it.id }) { row ->
                         MediaRow(
@@ -92,15 +102,16 @@ fun HomeScreen(nav: Nav) {
                             wide = row.kind == "continue",
                             // Same film can sit in several rows: remember row + card.
                             focusFor = { c, first -> memory.requesterFor(rowKey(row.id, c.id), first && row == home.rows.first()) },
-                            onFocus = { focused = it; memory.id = rowKey(row.id, it.id) },
+                            onFocus = { focused = it; focusedRow = row.id; memory.id = rowKey(row.id, it.id) },
                             onLongClick = { c -> if (c.positionMs > 0 && !c.watched) menuFor = c },
+                            posterWidth = 140.dp,
                             onClick = { c ->
                                 // "Continua a guardare" goes straight to the player.
                                 if (row.kind == "continue") nav.play(c.id) else nav.open(c)
                             },
                         )
                     }
-                }
+                } }
             }
         }
         RestoreFocus(memory)
@@ -158,7 +169,7 @@ private fun MenuRow(text: String, icon: ImageVector, modifier: Modifier = Modifi
 private fun rowKey(rowId: String, cardId: Long) = (rowId.hashCode().toLong() shl 32) or (cardId and 0xffffffffL)
 
 @Composable
-private fun Hero(card: Card?, modifier: Modifier = Modifier) {
+private fun Hero(card: Card?, compact: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(start = 56.dp, top = 4.dp, end = 56.dp)) {
         if (card == null) return@Column
         val title = if (card.isEpisode) card.showTitle ?: card.title else card.title
@@ -175,10 +186,31 @@ private fun Hero(card: Card?, modifier: Modifier = Modifier) {
             ),
             Modifier.padding(top = 8.dp),
         )
-        if (card.badges.isNotEmpty()) Badges(card.badges, Modifier.padding(top = 12.dp))
-        card.overview?.let {
-            Text(it, color = pal.text.copy(alpha = 0.82f), maxLines = 3, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 12.dp).widthIn(max = 680.dp), style = MaterialTheme.typography.bodyLarge)
+        // Below the first row only the title and the info line stay (see HERO_COMPACT).
+        AnimatedVisibility(!compact, enter = fadeIn(tween(250)), exit = fadeOut(tween(150))) {
+            Column {
+                if (card.badges.isNotEmpty()) Badges(card.badges, Modifier.padding(top = 12.dp))
+                card.overview?.let {
+                    Text(it, color = pal.text.copy(alpha = 0.82f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 12.dp).widthIn(max = 680.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
     }
+}
+
+/*
+ * Home's space, on a 540 dp screen under the 96 dp tab bar: with the full hero the first row ("Continua a
+ * guardare", wide cards) needs about 243 dp; with the compact one a 140 dp poster row needs about 333 dp.
+ */
+private val HERO_FULL = 196.dp
+private val HERO_COMPACT = 100.dp
+
+/**
+ * Home's rows: the focused card always sits [band] below the top of the list, which is exactly its row's title
+ * band, so the title is never cut and the card (with its glow) shows whole.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private class RowUnderTitle(private val band: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - band
 }
