@@ -106,3 +106,34 @@ def test_missing_root_does_not_hide_library(client):
     assert len(client.get("/api/movies").json()) == 2
     (client.root / "movies-offline").rename(client.root / "movies")
     assert store.library(movies["id"])  # the folder setting is untouched
+
+
+def test_person_pages(client):
+    from app import db
+    movies = {m["title"]: m["id"] for m in client.get("/api/movies").json()}
+    show = client.get("/api/shows").json()[0]["id"]
+    with db.connect() as con:
+        con.execute("UPDATE item SET cast_json=?, crew_json=? WHERE id=?", (
+            db.dumps([{"id": 1158, "name": "Al Pacino", "character": "Hanna"}]),
+            db.dumps([{"id": 7, "name": "Michael Mann", "job": "Director"},
+                      {"id": 7, "name": "Michael Mann", "job": "Screenplay"},
+                      {"id": 9, "name": "Dante Spinotti", "job": "Director of Photography"}]), movies["Heat"]))
+        # Cape Fear predates server 1.4.0: names only, no crew yet.
+        con.execute("UPDATE item SET cast_json=?, directors=? WHERE id=?", (
+            db.dumps([{"name": "Al Pacino", "character": "?"}]), db.dumps(["Michael Mann"]), movies["Cape Fear"]))
+        con.execute("UPDATE item SET cast_json=? WHERE id=?",
+                    (db.dumps([{"id": 1158, "name": "Al Pacino", "character": "Tony"}]), show))
+
+    p = client.get("/api/person", params={"id": 1158, "name": "Al Pacino"}).json()
+    assert [s["role"] for s in p["sections"]] == ["cast"]
+    assert {c["id"] for c in p["sections"][0]["items"]} == {movies["Heat"], movies["Cape Fear"], show}
+
+    p = client.get("/api/person", params={"id": 7, "name": "Michael Mann"}).json()
+    roles = {s["role"]: [c["id"] for c in s["items"]] for s in p["sections"]}
+    assert list(roles) == ["director", "writer"]
+    assert set(roles["director"]) == {movies["Heat"], movies["Cape Fear"]} and roles["writer"] == [movies["Heat"]]
+
+    p = client.get("/api/person", params={"name": "dante spinotti"}).json()
+    assert [s["role"] for s in p["sections"]] == ["photography"]
+    assert client.get(f"/api/items/{movies['Heat']}").json()["crew"][2]["job"] == "Director of Photography"
+    assert [m["id"] for m in client.get("/api/search", params={"q": "Spinotti"}).json()] == [movies["Heat"]]

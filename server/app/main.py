@@ -106,6 +106,12 @@ def search(q: str = Query(min_length=1)):
         return library.search(con, q)
 
 
+@app.get("/api/person", dependencies=[api])
+def person(name: str = Query(min_length=1), id: int | None = None):
+    with db.connect() as con:
+        return library.person(con, id, name)
+
+
 @app.get("/api/collections", dependencies=[api])
 def collections():
     with db.connect() as con:

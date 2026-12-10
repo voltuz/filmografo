@@ -41,7 +41,18 @@ data class HomeRow(val id: String, val title: String, val kind: String, val item
 data class Home(val rows: List<HomeRow>)
 
 @Serializable
-data class CastMember(val name: String? = null, val character: String? = null, val profile: String? = null)
+data class CastMember(val id: Long? = null, val name: String? = null, val character: String? = null,
+                      val profile: String? = null)
+
+/** Director, Screenplay, Writer, Director of Photography (films) or Creator (series), as TMDB names the jobs. */
+@Serializable
+data class CrewMember(val id: Long? = null, val name: String? = null, val job: String? = null, val profile: String? = null)
+
+@Serializable
+data class PersonSection(val role: String, val title: String, val items: List<Card> = emptyList())
+
+@Serializable
+data class Person(val name: String, val profile: String? = null, val sections: List<PersonSection> = emptyList())
 
 @Serializable
 data class Resume(
@@ -188,6 +199,7 @@ data class Detail(
     val genres: List<String> = emptyList(),
     val directors: List<String> = emptyList(),
     val cast: List<CastMember> = emptyList(),
+    val crew: List<CrewMember> = emptyList(),
     val collection: String? = null,
     val rating: Double? = null,
     @SerialName("runtime_min") val runtimeMin: Int? = null,

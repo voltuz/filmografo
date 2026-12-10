@@ -138,6 +138,8 @@ class Api(private val prefs: Prefs) {
     suspend fun next(episodeId: Long): Card? = get<NextResponse>("/api/next/$episodeId").next
     suspend fun search(q: String): List<Card> = get("/api/search?q=${enc(q)}")
     suspend fun collections(): List<CollectionSummary> = get("/api/collections")
+    suspend fun person(id: Long?, name: String): Person =
+        get("/api/person?name=${enc(name)}" + (id?.let { "&id=$it" } ?: ""))
     suspend fun collection(id: String): List<Card> = get("/api/collections/${enc(id)}")
     suspend fun lists(): List<UserList> = get("/api/lists")
     suspend fun list(id: Long): List<Card> = get("/api/lists/$id")

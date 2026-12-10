@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-private fun gridPadding() = PaddingValues(start = 56.dp, end = 56.dp, bottom = 56.dp, top = LocalTopInset.current + 8.dp)
+internal fun gridPadding() = PaddingValues(start = 56.dp, end = 56.dp, bottom = 56.dp, top = LocalTopInset.current + 8.dp)
 
 @Composable
 fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit = {}) {
@@ -95,7 +95,7 @@ fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit =
 }
 
 @Composable
-private fun GridHeader(title: String, subtitle: String? = null, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
+internal fun GridHeader(title: String, subtitle: String? = null, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(end = 20.dp)) {

@@ -142,6 +142,11 @@ EN: dict[str, str] = {
     "Speciali": "Specials",
     "Stagione {n}": "Season {n}",
     "Anni {yy}": "{decade}s",
+    "Regia": "Director",
+    "Sceneggiatura": "Screenplay",
+    "Fotografia": "Cinematography",
+    "Ideazione": "Created by",
+    "Interpretazioni": "Acting",
     # ---- speed test
     "nessun file abbastanza grande": "no file large enough",
     "Abbastanza veloce per tutta la libreria": "Fast enough for the whole library",

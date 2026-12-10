@@ -74,6 +74,9 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val playFocus = remember { FocusRequester() }
+    // The cast or crew circle a person page was opened from, so Back lands on it again (NONE: on Play).
+    var personKey by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(FocusMemory.NONE) }
+    val personFocus = remember { FocusRequester() }
     var fileIndex by remember(d.id) {
         mutableIntStateOf(d.files.indexOfFirst { it.id == d.resume?.fileId }.coerceAtLeast(0))
     }
@@ -118,8 +121,11 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                 // Title, details and buttons form one block, so focusing Play keeps the title on screen.
                 // Coming back up to the buttons (from the cast, say) shows the whole top of the page again.
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
-                    .onFocusChanged { if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
-                        scope.launch { listState.animateScrollToItem(0) } }) {
+                    .onFocusChanged {
+                        if (it.hasFocus) personKey = FocusMemory.NONE
+                        if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
+                            scope.launch { listState.animateScrollToItem(0) }
+                    }) {
                     if (file == null) {
                         Text(Lang.s.fileUnavailable, color = pal.muted)
                     } else {
@@ -148,13 +154,22 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
             if (d.collection != null) item {
                 PillButton(Lang.s.saga(d.collection), { nav.collection("saga:${d.collection}") })
             }
-            if (d.cast.isNotEmpty()) item { CastRow(d) }
+            val crew = crewChips(d)
+            if (crew.isNotEmpty()) item {
+                PeopleRow(if (d.type == "show") Lang.s.roleCreator else Lang.s.crew, crew, nav, 1, personKey, personFocus,
+                    onOpen = { personKey = it })
+            }
+            val cast = castChips(d)
+            if (cast.isNotEmpty()) item {
+                PeopleRow("Cast", cast, nav, 2, personKey, personFocus, onOpen = { personKey = it })
+            }
         }
     }
     if (pickVersion) {
         VersionDialog(d.files, fileIndex, onPick = { fileIndex = it; pickVersion = false }, onDismiss = { pickVersion = false })
     }
-    RequestFocusOnce(playFocus, d.id)
+    if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, d.id, fallback = playFocus)
+    else RequestFocusOnce(playFocus, d.id)
 }
 
 @Composable
@@ -230,29 +245,3 @@ fun codecName(c: String?) = when (c) {
     "vc1" -> "VC-1"; null -> "?"; else -> c.uppercase()
 }
 
-@Composable
-private fun CastRow(d: Detail) {
-    Column(Modifier.padding(top = 8.dp)) {
-        SectionTitle("Cast", Modifier.padding(bottom = 10.dp))
-        LazyRow(Modifier.rowFocus(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(d.cast) { c ->
-                var focused by remember { mutableStateOf(false) }
-                Column(
-                    Modifier.width(112.dp).onFocusChanged { focused = it.isFocused }.focusable()
-                        .background(if (focused) pal.surfaceHigh else Color.Transparent, CardShape).padding(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.size(92.dp).clip(CircleShape).background(pal.surfaceHigh)) {
-                        if (c.profile != null) AsyncImage(img(c.profile), null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize())
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(c.name ?: "", color = pal.text, fontSize = 13.sp, fontFamily = Sans, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(c.character ?: "", color = pal.muted, fontSize = 12.sp, fontFamily = Sans, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}

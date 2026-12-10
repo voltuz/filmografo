@@ -211,6 +211,11 @@ interface Strings {
     val chooseSubLanguage: String
     /** Home long-press menu: open the title's page. */
     val details: String
+    val crew: String
+    val roleDirector: String
+    val roleWriter: String
+    val rolePhotography: String
+    val roleCreator: String
     val noSubsFound: String
     val searchFailed: String
     val downloadingSub: String
@@ -413,6 +418,11 @@ object It : Strings {
     override val autoSearchLanguagesChoice = "Automatica (italiano e inglese)"
     override val chooseSubLanguage = "Lingua dei sottotitoli"
     override val details = "Scheda"
+    override val crew = "Regia e troupe"
+    override val roleDirector = "Regia"
+    override val roleWriter = "Sceneggiatura"
+    override val rolePhotography = "Fotografia"
+    override val roleCreator = "Ideazione"
     override val noSubsFound = "Nessun sottotitolo trovato"
     override val searchFailed = "Ricerca non riuscita"
     override val downloadingSub = "Download in corso…"
@@ -616,6 +626,11 @@ object En : Strings {
     override val autoSearchLanguagesChoice = "Automatic (English)"
     override val chooseSubLanguage = "Subtitle language"
     override val details = "Details"
+    override val crew = "Director & crew"
+    override val roleDirector = "Director"
+    override val roleWriter = "Screenplay"
+    override val rolePhotography = "Cinematography"
+    override val roleCreator = "Created by"
     override val noSubsFound = "No subtitles found"
     override val searchFailed = "Search failed"
     override val downloadingSub = "Downloading…"

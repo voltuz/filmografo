@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,6 +42,9 @@ fun ShowScreen(nav: Nav, id: Long) {
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
+    var personKey by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(FocusMemory.NONE) }
+    val personFocus = remember { FocusRequester() }
+    val page = androidx.compose.foundation.rememberScrollState()
 
     Loaded(load(id, tick, reload, cacheKey = "item:$id") { Graph.api.item(id) }) { show ->
         var season by rememberSaveable(id) {
@@ -51,7 +56,9 @@ fun ShowScreen(nav: Nav, id: Long) {
 
         Box(Modifier.fillMaxSize()) {
             Backdrop(show.backdrop)
-            Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
+            // Scrolls only to reach the creators and the cast under the episodes.
+            MinimalScrolling(page) {
+            Column(Modifier.fillMaxSize().verticalScroll(page).padding(top = 40.dp)) {
                 Column(Modifier.padding(horizontal = 56.dp)) {
                     Text(show.title, style = MaterialTheme.typography.displayMedium, color = pal.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
@@ -62,7 +69,8 @@ fun ShowScreen(nav: Nav, id: Long) {
                     val text = focused?.let { f -> f.overview?.let { "${f.episodeCode} · ${f.title} — $it" } } ?: show.overview
                     Text(text ?: "", color = pal.text.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp).widthIn(max = 820.dp).height(78.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)
+                        .onFocusChanged { if (it.hasFocus) personKey = FocusMemory.NONE }) {
                         show.nextUp?.let { nu ->
                             PillButton("${if (nu.positionMs > 0) Lang.s.resume else Lang.s.play} ${nu.episodeCode}",
                                 { nav.play(nu.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
@@ -94,8 +102,16 @@ fun ShowScreen(nav: Nav, id: Long) {
                     }
                     else -> Unit
                 }
+                Column(Modifier.padding(start = 56.dp, end = 56.dp, bottom = 56.dp)) {
+                    // Under the "Ideazione" title the role would only repeat it.
+                    PeopleRow(Lang.s.roleCreator, crewChips(show).map { it.copy(subtitle = "") }, nav, 1, personKey, personFocus, onOpen = { personKey = it })
+                    PeopleRow("Cast", castChips(show), nav, 2, personKey, personFocus, onOpen = { personKey = it },
+                        modifier = Modifier.padding(top = 18.dp))
+                }
+            }
             }
         }
-        RequestFocusOnce(playFocus, id)
+        if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, id, fallback = playFocus)
+        else RequestFocusOnce(playFocus, id)
     }
 }

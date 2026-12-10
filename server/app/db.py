@@ -139,6 +139,8 @@ def init(path: Path) -> None:
         cols = {r["name"] for r in con.execute("PRAGMA table_info(item)")}
         if "original_language" not in cols:  # added after v1.0
             con.execute("ALTER TABLE item ADD COLUMN original_language TEXT")
+        if "crew_json" not in cols:  # server 1.4.0; NULL = not fetched yet (scanner.backfill_credits)
+            con.execute("ALTER TABLE item ADD COLUMN crew_json TEXT")
         sub_cols = {r["name"] for r in con.execute("PRAGMA table_info(sub_file)")}
         # Subtitles downloaded or uploaded from the TV / panel (server 1.3.0); sidecars stay 'sidecar'.
         for name, decl in (("source", "TEXT NOT NULL DEFAULT 'sidecar'"), ("provider", "TEXT"),

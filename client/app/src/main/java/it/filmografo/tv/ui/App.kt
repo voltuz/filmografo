@@ -86,6 +86,7 @@ class Nav(private val nav: NavHostController, private val context: android.conte
     fun item(id: Long) = nav.navigate("item/$id")
     fun collection(id: String) = nav.navigate("collection/${android.net.Uri.encode(id)}")
     fun list(id: Long) = nav.navigate("list/$id")
+    fun person(id: Long?, name: String) = nav.navigate("person/${id ?: 0}/${android.net.Uri.encode(name)}")
     fun back() = nav.popBackStack()
 
     /** Start playback straight away (resume point, preferred version). */
@@ -161,6 +162,10 @@ private fun AppContent() {
             composable("list/{id}") { ListScreen(nav, it.arguments?.getString("id")?.toLongOrNull() ?: 1L) }
             composable("item/{id}") { DetailScreen(nav, it.arguments?.getString("id")!!.toLong()) }
             composable("show/{id}") { ShowScreen(nav, it.arguments?.getString("id")!!.toLong()) }
+            composable("person/{id}/{name}") {
+                PersonScreen(nav, it.arguments?.getString("id")?.toLongOrNull()?.takeIf { id -> id > 0 },
+                    it.arguments?.getString("name").orEmpty())
+            }
         }
         androidx.compose.animation.AnimatedVisibility(onTab, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
             TopBar(lastTab, ::go)

@@ -155,6 +155,7 @@ class TMDB:
             "genres": [g["name"] for g in d.get("genres", [])],
             "directors": [c["name"] for c in crew if c.get("job") == "Director"],
             "cast": _cast(d),
+            "crew": _crew(crew),
             "collection": (d.get("belongs_to_collection") or {}).get("name"),
             "rating": d.get("vote_average"),
             "runtime_min": d.get("runtime") or None,
@@ -181,6 +182,8 @@ class TMDB:
             "genres": [g["name"] for g in d.get("genres", [])],
             "directors": [c["name"] for c in d.get("created_by", [])],
             "cast": _cast(d),
+            "crew": [{"id": c.get("id"), "name": c.get("name"), "job": "Creator", "profile": c.get("profile_path")}
+                     for c in d.get("created_by", [])],
             "rating": d.get("vote_average"),
         }
 
@@ -244,9 +247,24 @@ def _best_image(d: dict, kind: str, langs: list[str], textless: bool = False) ->
 
 def _cast(d: dict) -> list[dict]:
     return [
-        {"name": c.get("name"), "character": c.get("character"), "profile": c.get("profile_path")}
+        {"id": c.get("id"), "name": c.get("name"), "character": c.get("character"), "profile": c.get("profile_path")}
         for c in (d.get("credits") or {}).get("cast", [])[:15]
     ]
+
+
+# The crew jobs kept for the person pages, in the order they are shown.
+CREW_JOBS = ("Director", "Screenplay", "Writer", "Director of Photography")
+
+
+def _crew(crew: list[dict]) -> list[dict]:
+    seen: set[tuple] = set()
+    out = []
+    for job in CREW_JOBS:
+        for c in crew:
+            if c.get("job") == job and (c.get("id"), job) not in seen:
+                seen.add((c.get("id"), job))
+                out.append({"id": c.get("id"), "name": c.get("name"), "job": job, "profile": c.get("profile_path")})
+    return out
 
 
 _client: tuple[tuple[str, str], TMDB] | None = None

@@ -348,6 +348,7 @@ def detail(con, item_id: int) -> dict | None:
         overview=r["overview"], tagline=r["tagline"], genres=db.loads(r["genres"], []),
         directors=db.loads(r["directors"], []),
         cast=[{**c, "profile": img("profile", c.get("profile"))} for c in db.loads(r["cast_json"], [])],
+        crew=[{**c, "profile": img("profile", c.get("profile"))} for c in db.loads(r["crew_json"], [])],
         collection=r["collection"], rating=r["rating"], runtime_min=r["runtime_min"], air_date=r["air_date"],
         criterion=bool(r["criterion"]), edition=r["edition"], tmdb_id=r["tmdb_id"],
         original_language=_orig_lang(con, r),
@@ -384,9 +385,55 @@ def search(con, q: str, limit: int = 40) -> list[dict]:
     like = f"%{q.strip()}%"
     rows = con.execute(
         f"SELECT * FROM item i WHERE type IN ('movie','show') AND (title LIKE ? OR original_title LIKE ? "
-        f"OR directors LIKE ? OR cast_json LIKE ?) AND ({VISIBLE_FILE.format(a='i')} OR {VISIBLE_SHOW.format(a='i')}) "
-        f"ORDER BY sort_title LIMIT ?", (like, like, like, like, limit))
+        f"OR directors LIKE ? OR cast_json LIKE ? OR crew_json LIKE ?) "
+        f"AND ({VISIBLE_FILE.format(a='i')} OR {VISIBLE_SHOW.format(a='i')}) "
+        f"ORDER BY sort_title LIMIT ?", (like, like, like, like, like, limit))
     return cards(con, rows)
+
+
+# ---------------------------------------------------------------- people
+# Sections of a person's page, in order: crew jobs (as stored by tmdb._crew), then acting.
+_PERSON_SECTIONS = (("director", ("Director",), "Regia"), ("writer", ("Screenplay", "Writer"), "Sceneggiatura"),
+                    ("photography", ("Director of Photography",), "Fotografia"), ("creator", ("Creator",), "Ideazione"))
+
+
+def person(con, pid: int | None, name: str) -> dict:
+    """Every visible movie and show the person worked on, by TMDB person id when both sides have one, else by
+    name (titles not refreshed since server 1.4.0 have names only)."""
+    key = name.strip().casefold()
+
+    def same(entry: dict) -> bool:
+        if pid and entry.get("id"):
+            return entry["id"] == pid
+        return (entry.get("name") or "").strip().casefold() == key
+
+    rows = con.execute(
+        f"SELECT * FROM item i WHERE type IN ('movie','show') "
+        f"AND ({VISIBLE_FILE.format(a='i')} OR {VISIBLE_SHOW.format(a='i')})").fetchall()
+    found: dict[str, list] = {}
+    profile = None
+    for r in rows:
+        crew = db.loads(r["crew_json"], None)
+        if crew is None:  # not backfilled yet: the old directors list is all there is
+            crew = [{"name": d, "job": "Director" if r["type"] == "movie" else "Creator"}
+                    for d in db.loads(r["directors"], [])]
+        roles = set()
+        for c in crew:
+            if same(c):
+                roles.update(sid for sid, jobs, _ in _PERSON_SECTIONS if c.get("job") in jobs)
+                profile = profile or c.get("profile")
+        for c in db.loads(r["cast_json"], []):
+            if same(c):
+                roles.add("cast")
+                profile = profile or c.get("profile")
+        for sid in roles:
+            found.setdefault(sid, []).append(r)
+    sections = []
+    for sid, title in [(sid, label) for sid, _, label in _PERSON_SECTIONS] + [("cast", "Interpretazioni")]:
+        if found.get(sid):
+            items = sorted(cards(con, found[sid]), key=lambda c: c["year"] or 0)
+            sections.append({"role": sid, "title": t(title), "items": items})
+    return {"name": name, "profile": img("profile", profile), "sections": sections}
 
 
 # ---------------------------------------------------------------- writes

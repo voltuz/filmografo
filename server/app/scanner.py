@@ -125,6 +125,8 @@ class Matcher:
                 cols[k] = db.dumps(cols[k])
         if "cast" in cols:
             cols["cast_json"] = db.dumps(cols.pop("cast"))
+        if "crew" in cols:
+            cols["crew_json"] = db.dumps(cols.pop("crew"))
         if "title" in cols:
             cols["sort_title"] = naming.sort_title(cols["title"])
         if row:
@@ -408,10 +410,39 @@ def rematch(paths: list[str]) -> int:
         return done
 
 
+# ---------------------------------------------------------------- credits backfill
+def backfill_credits() -> int:
+    """Titles matched before server 1.4.0 have no crew and no TMDB person ids: fetch their credits again.
+    Only cast, crew and directors are rewritten; files, matches and images stay as they are."""
+    tmdb = tmdb_client()
+    if not tmdb.enabled:
+        return 0
+    with db.connect() as con:
+        rows = con.execute("SELECT id, type, tmdb_id FROM item WHERE type IN ('movie','show') "
+                           "AND tmdb_id IS NOT NULL AND crew_json IS NULL").fetchall()
+    done = 0
+    for r in rows:
+        meta = tmdb.movie(r["tmdb_id"]) if r["type"] == "movie" else tmdb.show(r["tmdb_id"])
+        if not meta:
+            continue
+        with db.connect() as con:
+            con.execute("UPDATE item SET cast_json=?, crew_json=?, directors=? WHERE id=?",
+                        (db.dumps(meta.get("cast") or []), db.dumps(meta.get("crew") or []),
+                         db.dumps(meta.get("directors") or []), r["id"]))
+        done += 1
+    if rows:
+        log.info("credits backfill: %d of %d titles updated", done, len(rows))
+    return done
+
+
 # ---------------------------------------------------------------- scheduler
 def start_scheduler() -> None:
     """Scan at start, then every `scan_minutes` (0 = only on request). A changed interval applies at once."""
     def loop():
+        try:
+            backfill_credits()
+        except Exception:
+            log.exception("credits backfill failed")
         if store.scan_minutes() > 0:
             scan(trigger="auto")
         while True:
