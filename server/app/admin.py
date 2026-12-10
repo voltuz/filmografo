@@ -712,7 +712,7 @@ def clear_image_cache():
 
 @router.post("/restart", dependencies=[admin])
 def restart():
-    """Exit; Docker's restart policy (unless-stopped) starts the container again within seconds."""
+    """Exit; Docker's restart policy (always) starts the container again within seconds."""
     log.warning("restart requested from the control panel")
     threading.Timer(1.0, lambda: os._exit(0)).start()
     return {"ok": True}

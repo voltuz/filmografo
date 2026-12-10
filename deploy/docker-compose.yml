@@ -4,7 +4,9 @@ services:
     build: ./server
     image: filmografo-server:latest
     container_name: filmografo
-    restart: unless-stopped
+    # always, not unless-stopped: DSM stops every container explicitly when it shuts down, and Docker
+    # treats that as a manual stop, so unless-stopped containers stay down after a NAS reboot.
+    restart: always
     ports:
       - "8484:8484"
       - "8484:8484/udp"  # connection test: packet-loss probe from the Shield
