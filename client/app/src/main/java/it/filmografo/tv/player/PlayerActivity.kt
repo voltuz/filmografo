@@ -67,6 +67,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private const val UP_NEXT_SECONDS = 15
         private const val AUTO = "auto"
         private const val CONTROLS_TIMEOUT_MS = 5000L
+        /** The timeline alone (brought up by Left/Right on the bare film) goes away this long after playback resumes. */
+        private const val TIMELINE_TIMEOUT_MS = 1500L
         private const val MAX_SUB_DELAY_MS = 60_000L
         private const val SYNC_REPEAT_MS = 125L
         /** Holding a skip key: the playhead steps at this pace, not at the remote's raw repeat rate. */
@@ -279,8 +281,12 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ui.position = scrubTarget ?: player.currentPosition.coerceAtLeast(0)
                 ui.duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: (file?.info?.durationMs ?: 0)
                 ui.buffered = if (ui.duration > 0) player.bufferedPosition.toFloat() / ui.duration else 0f
+                // The timeline alone counts from when the film plays again after the seek, so you still see where
+                // it landed; the full controls count from the last key, as before.
+                if (ui.controls && ui.timelineOnly && (!player.isPlaying || scrubTarget != null)) touched()
+                val timeout = if (ui.timelineOnly) TIMELINE_TIMEOUT_MS else CONTROLS_TIMEOUT_MS
                 if (ui.controls && ui.sheet == null && player.isPlaying &&
-                    System.currentTimeMillis() - ui.controlsShownAt > CONTROLS_TIMEOUT_MS) hideControls()
+                    System.currentTimeMillis() - ui.controlsShownAt > timeout) hideControls()
                 if (ui.showStats) ui.stats = stats.lines(player)
                 if (player.isPlaying && System.currentTimeMillis() - lastReport > 10_000) {
                     report(); lastReport = System.currentTimeMillis()
