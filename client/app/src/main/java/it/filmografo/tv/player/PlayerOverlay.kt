@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -126,6 +127,8 @@ class PlayerUi {
     var sheetTitle by mutableStateOf<String?>(null)
     /** Bumped when the panel shows a different list (search, results): focus goes to it again. */
     var sheetPage by mutableIntStateOf(0)
+    /** Row of the panel to focus when it shows a new list; -1 = the selected row, else the first. */
+    var sheetFocus by mutableIntStateOf(-1)
 
     /** Subtitle delay of the current file, ms (positive = later). */
     var subDelayMs by mutableLongStateOf(0L)
@@ -144,6 +147,11 @@ fun formatSubDelay(ms: Long): String {
 interface PlayerActions {
     fun playPause()
     fun seekBy(ms: Long)
+    /**
+     * A skip key (Left/Right on the timeline, OK on −N s / +N s): pass every KeyDown and KeyUp. A press seeks at
+     * once; held, only the playhead moves, faster and faster, and the film seeks when the key is released.
+     */
+    fun skipKey(forward: Boolean, event: android.view.KeyEvent)
     fun openSheet(kind: String)
     fun toggleStats()
     fun playNext()
@@ -252,7 +260,9 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
     val subsFocus = remember { FocusRequester() }
     val timelineFocus = remember { FocusRequester() }
     val full = !ui.timelineOnly
-    Box(Modifier.fillMaxSize()) {
+    // While a panel is open nothing under it may take focus: when the panel swaps its list (tracks <-> online
+    // search) the focused row goes away for a frame, and focus used to land on the timeline, flashing its playhead.
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = ui.sheet == null }) {
         // Top: title
         if (full) Column(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(pal.bg.copy(alpha = 0.85f), Color.Transparent)))
@@ -272,10 +282,13 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
             if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val back = it.filmografo.tv.Graph.prefs.skipBackS
                 val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
-                PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, icon = skipIcon(back, forward = false))
+                PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, Modifier.holdToScrub(actions, forward = false),
+                    icon = skipIcon(back, forward = false))
                 PillButton(if (ui.playing) Lang.s.pause else Lang.s.play, { actions.touched(); actions.playPause() },
-                    Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true)
-                PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, icon = skipIcon(fwd, forward = true))
+                    Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
+                    sizeFor = listOf(Lang.s.play, Lang.s.pause))
+                PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, Modifier.holdToScrub(actions, forward = true),
+                    icon = skipIcon(fwd, forward = true))
                 Spacer(Modifier.weight(1f))
                 PillButton("Audio", { actions.openSheet("audio") }, Modifier.focusRequester(audioFocus), Icons.Outlined.MusicNote)
                 PillButton(Lang.s.subtitles, { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
@@ -312,33 +325,37 @@ private fun skipIcon(seconds: Int, forward: Boolean) = if (forward) when (second
     else -> Icons.Default.FastRewind
 }
 
-/** Holding Left/Right repeats the skip at a steady pace, not at the remote's raw repeat rate. */
-private const val HOLD_REPEAT_MS = 125L
+private fun isOk(k: Key) = k == Key.DirectionCenter || k == Key.Enter || k == Key.NumPadEnter
 
 /**
- * The progress bar, selectable: Left/Right jump back/forward by the skip lengths from Impostazioni (every press
- * seeks at once), OK pauses/resumes, Up hides the controls, Down opens the buttons (or moves to them).
+ * On −N s / +N s: OK goes to [PlayerActions.skipKey] (a press skips, holding it scrubs). Its release is taken too,
+ * so the button's own click doesn't skip a second time.
+ */
+private fun Modifier.holdToScrub(actions: PlayerActions, forward: Boolean) = onPreviewKeyEvent { e ->
+    if (!isOk(e.key) || (e.type != KeyEventType.KeyDown && e.type != KeyEventType.KeyUp)) return@onPreviewKeyEvent false
+    actions.skipKey(forward, e.nativeKeyEvent)
+    true
+}
+
+/**
+ * The progress bar, selectable: Left/Right jump back/forward by the skip lengths from Impostazioni (a press seeks
+ * at once; held, the playhead scrubs faster and faster and the film seeks on release), OK pauses/resumes, Up hides
+ * the controls, Down opens the buttons (or moves to them).
  */
 @Composable
 private fun Timeline(ui: PlayerUi, actions: PlayerActions, focus: FocusRequester) {
     var focused by remember { mutableStateOf(false) }
-    var lastRepeat by remember { mutableLongStateOf(0L) }
-    val back = it.filmografo.tv.Graph.prefs.skipBackS
-    val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
     Row(
         Modifier.focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { e ->
+                if (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) {
+                    if (e.type == KeyEventType.KeyDown || e.type == KeyEventType.KeyUp)
+                        actions.skipKey(e.key == Key.DirectionRight, e.nativeKeyEvent)
+                    return@onPreviewKeyEvent true
+                }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
-                    Key.DirectionLeft, Key.DirectionRight -> {
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (e.nativeKeyEvent.repeatCount > 0 && now - lastRepeat < HOLD_REPEAT_MS) return@onPreviewKeyEvent true
-                        lastRepeat = now
-                        actions.touched()
-                        actions.seekBy(if (e.key == Key.DirectionLeft) -back * 1000L else fwd * 1000L)
-                        true
-                    }
                     Key.DirectionUp -> { actions.hideControls(); true }
                     Key.DirectionDown -> if (ui.timelineOnly) { actions.expandControls(); true } else false
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { actions.touched(); actions.playPause(); true }
@@ -390,7 +407,8 @@ private fun TrackSheet(ui: PlayerUi) {
     val focus = remember { FocusRequester() }
     val firstRow = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val selectedIndex = ui.options.indexOfFirst { it.selected }.coerceAtLeast(0)
+    val selectedIndex = ui.sheetFocus.takeIf { it in ui.options.indices }
+        ?: ui.options.indexOfFirst { it.selected }.coerceAtLeast(0)
     Column(
         Modifier.fillMaxHeight().width(480.dp).background(pal.surface.copy(alpha = 0.97f), RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
             .padding(top = 44.dp),

@@ -201,6 +201,16 @@ interface Strings {
     val searchOnlineDetail: String
     val searching: String
     val backToSubtitles: String
+    /** The row at the top of the online results that changes the search language. */
+    fun searchLanguage(name: String): String
+    val changeLanguage: String
+    /** The default search languages, as shown on that row ("Italiano e inglese"). */
+    val autoSearchLanguages: String
+    /** The "automatic" choice in the language list. */
+    val autoSearchLanguagesChoice: String
+    val chooseSubLanguage: String
+    /** Home long-press menu: open the title's page. */
+    val details: String
     val noSubsFound: String
     val searchFailed: String
     val downloadingSub: String
@@ -397,6 +407,12 @@ object It : Strings {
     override val searchOnlineDetail = "OpenSubtitles, SubDL"
     override val searching = "Ricerca in corso…"
     override val backToSubtitles = "← Torna ai sottotitoli"
+    override fun searchLanguage(name: String) = "Lingua: $name"
+    override val changeLanguage = "Cambia lingua della ricerca"
+    override val autoSearchLanguages = "italiano e inglese"
+    override val autoSearchLanguagesChoice = "Automatica (italiano e inglese)"
+    override val chooseSubLanguage = "Lingua dei sottotitoli"
+    override val details = "Scheda"
     override val noSubsFound = "Nessun sottotitolo trovato"
     override val searchFailed = "Ricerca non riuscita"
     override val downloadingSub = "Download in corso…"
@@ -594,6 +610,12 @@ object En : Strings {
     override val searchOnlineDetail = "OpenSubtitles, SubDL"
     override val searching = "Searching…"
     override val backToSubtitles = "← Back to subtitles"
+    override fun searchLanguage(name: String) = "Language: $name"
+    override val changeLanguage = "Change the search language"
+    override val autoSearchLanguages = "English"
+    override val autoSearchLanguagesChoice = "Automatic (English)"
+    override val chooseSubLanguage = "Subtitle language"
+    override val details = "Details"
     override val noSubsFound = "No subtitles found"
     override val searchFailed = "Search failed"
     override val downloadingSub = "Downloading…"

@@ -275,10 +275,12 @@ fun Tile(
     shape: androidx.compose.ui.graphics.Shape = CardShape,
     focusedScale: Float = 1.06f,
     container: Color = pal.surface,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(containerColor = container, focusedContainerColor = container,
@@ -300,6 +302,8 @@ fun PillButton(
     primary: Boolean = false,
     selected: Boolean = false,
     trailingIcon: ImageVector? = null,
+    /** Labels this button can switch between (Play / Pause): it is always as wide as the widest, so it never resizes. */
+    sizeFor: List<String> = emptyList(),
 ) {
     val base = if (primary) pal.accent else if (selected) pal.accentSoft else pal.surfaceHigh
     val onBase = if (primary) pal.onAccent else pal.text
@@ -321,7 +325,12 @@ fun PillButton(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (sizeFor.isEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            else Box(contentAlignment = Alignment.Center) {
+                // Invisible copies of every label set the width; the current one is drawn centred on top.
+                sizeFor.forEach { Text(it, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.alpha(0f)) }
+                Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
             if (trailingIcon != null) {
                 Spacer(Modifier.width(6.dp))
                 Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -341,10 +350,11 @@ fun PosterCard(
     width: Dp = 156.dp,
     focusRequester: FocusRequester? = null,
     onFocus: (CardData) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     Column(modifier.width(width)) {
         Tile(onClick, Modifier.fillMaxWidth().aspectRatio(2f / 3f).optFocus(focusRequester)
-            .onFocusChanged { if (it.isFocused) onFocus(card) }) {
+            .onFocusChanged { if (it.isFocused) onFocus(card) }, onLongClick = onLongClick) {
             if (card.poster != null) {
                 AsyncImage(img(card.poster), card.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -371,9 +381,10 @@ fun WideCard(
     focusRequester: FocusRequester? = null,
     showShowTitle: Boolean = true,
     onFocus: (CardData) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     Tile(onClick, modifier.width(width).aspectRatio(16f / 9f).optFocus(focusRequester)
-        .onFocusChanged { if (it.isFocused) onFocus(card) }, focusedScale = 1.05f) {
+        .onFocusChanged { if (it.isFocused) onFocus(card) }, focusedScale = 1.05f, onLongClick = onLongClick) {
         val image = card.still ?: card.backdrop ?: card.poster
         if (image != null) {
             AsyncImage(img(image), card.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -460,6 +471,8 @@ fun MediaRow(
     firstFocus: FocusRequester? = null,
     focusFor: ((CardData, Boolean) -> FocusRequester?)? = null,
     onFocus: (CardData) -> Unit = {},
+    /** Holding OK on a card; null = nothing (the card is just clicked). */
+    onLongClick: ((CardData) -> Unit)? = null,
     onClick: (CardData) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -471,8 +484,9 @@ fun MediaRow(
         ) {
             items(items, key = { it.id }) { c ->
                 val fr = focusFor?.invoke(c, c == items.first()) ?: if (c == items.first()) firstFocus else null
-                if (wide || c.isEpisode) WideCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus)
-                else PosterCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus)
+                val long = onLongClick?.let { { it(c) } }
+                if (wide || c.isEpisode) WideCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus, onLongClick = long)
+                else PosterCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus, onLongClick = long)
             }
         }
     }

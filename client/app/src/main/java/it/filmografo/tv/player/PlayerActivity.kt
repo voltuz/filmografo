@@ -69,8 +69,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private const val CONTROLS_TIMEOUT_MS = 5000L
         private const val MAX_SUB_DELAY_MS = 60_000L
         private const val SYNC_REPEAT_MS = 125L
+        /** Holding a skip key: the playhead steps at this pace, not at the remote's raw repeat rate. */
+        private const val SCRUB_REPEAT_MS = 125L
+        /** A held skip that stops sending keys (lost release, focus moved) seeks after this long anyway. */
+        private const val SCRUB_COMMIT_MS = 600L
         private val EXT_ID = Regex("ext-(\\d+)$")
         private val PROVIDER_NAMES = mapOf("opensubtitles" to "OpenSubtitles", "subdl" to "SubDL")
+        /** Languages the online search offers: the ones the server can ask OpenSubtitles and SubDL for (ISO 639-2). */
+        private val SEARCH_LANGS = listOf("fre", "ger", "spa", "por", "jpn", "dut", "swe", "dan", "nor", "fin", "pol",
+            "rus", "gre", "tur", "chi", "kor", "ara", "heb", "cze", "hun", "rum", "hrv", "slv", "srp")
     }
 
     private val ui = PlayerUi()
@@ -90,11 +97,19 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private val stats = StatsCollector()
     private val subtitleDelay = SubtitleDelay()
     private var lastSyncRepeat = 0L
+    /** While a skip key is held: where the playhead is drawn. The film seeks there when the key is released. */
+    private var scrubTarget: Long? = null
+    private var scrubJob: Job? = null
+    private var lastScrubStep = 0L
     /** The subtitle panel shows the online search (or its results) instead of the tracks. */
     private var onlineMode = false
     /** A subtitle just downloaded: select it (and keep the audio) once the reloaded file reports its tracks. */
     private var pendingSubId: Long? = null
     private var keepAudioKey: String? = null
+    /** The last online results page, shown again when Back leaves the language list. */
+    private var lastOnlineRows: List<TrackOption>? = null
+    /** The online panel shows the language list (Back returns to the results). */
+    private var onLangPage = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,6 +191,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         audioPref = d.resume?.audio?.takeUnless { it == AUTO }; subPref = d.resume?.sub?.takeUnless { it == AUTO }
         tracksApplied = false
         pendingSubId = null; keepAudioKey = null; onlineMode = false; ui.sheetTitle = null
+        scrubJob?.cancel(); scrubJob = null; scrubTarget = null
         upNextCancelled = false
         upNextAtMs = computeUpNextAt(d, f)
         stats.reset(f.info)
@@ -257,8 +273,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             var lastReport = System.currentTimeMillis()
             while (isActive) {
                 delay(if (ui.controls) 250 else 500)
-                ui.playing = player.isPlaying
-                ui.position = player.currentPosition.coerceAtLeast(0)
+                // "Will it play", not "is it playing right now": while it rebuffers after a seek the button
+                // must not flash to Riproduci.
+                ui.playing = player.playWhenReady
+                ui.position = scrubTarget ?: player.currentPosition.coerceAtLeast(0)
                 ui.duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: (file?.info?.durationMs ?: 0)
                 ui.buffered = if (ui.duration > 0) player.bufferedPosition.toFloat() / ui.duration else 0f
                 if (ui.controls && ui.sheet == null && player.isPlaying &&
@@ -376,13 +394,20 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { playPause(); showControls(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); showControls(); return true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(Graph.prefs.skipForwardS * 1000L); showTimelineIfHidden(); return true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-Graph.prefs.skipBackS * 1000L); showTimelineIfHidden(); return true }
+        }
+        if (code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || code == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            skipKey(code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, event)
+            if (down) showTimelineIfHidden()
+            return true
         }
         if (ui.syncing) { syncKey(event); return true }
         if (ui.sheet != null) {
             if (code == KeyEvent.KEYCODE_BACK) {
-                if (!down) { if (onlineMode) backToTracks() else { ui.sheet = null; touched() } }
+                if (!down) when {
+                    onLangPage -> lastOnlineRows?.let { showOnline(it, focusFirstResult = true) } ?: backToTracks()
+                    onlineMode -> backToTracks()
+                    else -> { ui.sheet = null; touched() }
+                }
                 return true
             }
             return super.dispatchKeyEvent(event)
@@ -396,9 +421,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (down) when (code) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_UP -> { showControls(); return true }
-            // Left/Right on the bare film: move once and bring up just the timeline, already selected.
-            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-Graph.prefs.skipBackS * 1000L); showTimelineIfHidden(); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(Graph.prefs.skipForwardS * 1000L); showTimelineIfHidden(); return true }
+            // Left/Right on the bare film: move once and bring up just the timeline, already selected. If the key
+            // stays down, its repeats reach the timeline, which goes on scrubbing.
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                skipKey(code == KeyEvent.KEYCODE_DPAD_RIGHT, event); showTimelineIfHidden(); return true
+            }
             KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
         }
         if (code in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -472,6 +499,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
 
     // timelineOnly is left as is: resetting it here would flash the buttons in while the controls fade out.
     override fun hideControls() {
+        commitScrub()
         ui.controls = false
         playerView.subtitleView?.setBottomPaddingFraction(0.06f)
         ui.sheet = null
@@ -481,14 +509,50 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     override fun touched() { ui.controlsShownAt = System.currentTimeMillis() }
 
     override fun playPause() {
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.playWhenReady) player.pause() else player.play()
         ui.playing = !ui.playing
     }
 
     override fun seekBy(ms: Long) {
-        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-        player.seekTo((player.currentPosition + ms).coerceIn(0, (dur - 1000).coerceAtLeast(0)))
+        commitScrub()
+        player.seekTo(clampPosition(player.currentPosition + ms))
         ui.position = player.currentPosition
+    }
+
+    private fun clampPosition(ms: Long): Long {
+        val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        return ms.coerceIn(0, (dur - 1000).coerceAtLeast(0))
+    }
+
+    override fun skipKey(forward: Boolean, event: KeyEvent) {
+        if (ui.loading) return
+        if (event.action == KeyEvent.ACTION_UP) { commitScrub(); return }
+        if (event.action != KeyEvent.ACTION_DOWN) return
+        touched()
+        val base = (if (forward) Graph.prefs.skipForwardS else Graph.prefs.skipBackS) * 1000L
+        if (event.repeatCount == 0) { seekBy(if (forward) base else -base); return }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastScrubStep < SCRUB_REPEAT_MS) return
+        lastScrubStep = now
+        // The longer the key is held, the bigger the steps (never smaller than the skip from Impostazioni).
+        val held = event.eventTime - event.downTime
+        val step = maxOf(base, when {
+            held >= 5000 -> 120_000L; held >= 3000 -> 60_000L; held >= 1500 -> 30_000L; else -> 0L
+        })
+        val target = clampPosition((scrubTarget ?: player.currentPosition) + if (forward) step else -step)
+        scrubTarget = target
+        ui.position = target
+        scrubJob?.cancel()
+        scrubJob = lifecycleScope.launch { delay(SCRUB_COMMIT_MS); commitScrub() }
+    }
+
+    /** The held skip key was released: seek to where the playhead was moved. */
+    private fun commitScrub() {
+        scrubJob?.cancel(); scrubJob = null
+        val target = scrubTarget ?: return
+        scrubTarget = null
+        player.seekTo(target)
+        ui.position = target
     }
 
     override fun toggleStats() {
@@ -497,9 +561,11 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun openSheet(kind: String) {
+        commitScrub()
         touched()
         onlineMode = false
         ui.sheetTitle = null
+        ui.sheetFocus = -1
         ui.options = trackOptions(kind)
         ui.sheet = kind
     }
@@ -565,20 +631,46 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     // ---------------------------------------------------------------- subtitles from the internet
-    private fun showOnline(options: List<TrackOption>) {
+    /** [focusFirstResult]: the list starts with the language row; focus the row below it (the first result). */
+    private fun showOnline(options: List<TrackOption>, focusFirstResult: Boolean = false, title: String? = null) {
         onlineMode = true
-        ui.sheetTitle = Lang.s.searchOnline.trimEnd('…', '.')
+        onLangPage = false
+        ui.sheetTitle = title ?: Lang.s.searchOnline.trimEnd('…', '.')
         ui.options = options
+        ui.sheetFocus = if (focusFirstResult && options.size > 1) 1 else -1
         ui.sheetPage++
         touched()
     }
 
     private fun backToTracks() {
         onlineMode = false
+        onLangPage = false
         ui.sheetTitle = null
         ui.options = trackOptions("subs")
+        ui.sheetFocus = -1
         ui.sheetPage++
         touched()
+    }
+
+    /** The languages sent to the search: the one chosen in the panel, else the app's language and English. */
+    private fun searchLangs() = Graph.prefs.subSearchLang.ifEmpty { if (Lang.code == "en") "eng" else "ita,eng" }
+
+    /** First row of every results page: shows the search language, opens the list to change it. */
+    private fun languageRow(): TrackOption {
+        val chosen = Graph.prefs.subSearchLang
+        val name = if (chosen.isEmpty()) Lang.s.autoSearchLanguages else langName(chosen)
+        return TrackOption(Lang.s.searchLanguage(name), Lang.s.changeLanguage, false) { showLanguages() }
+    }
+
+    /** Automatic, then Italian and English, then the rest by name. Picking one searches again in it. */
+    private fun showLanguages() {
+        val chosen = Graph.prefs.subSearchLang
+        val pick = { code: String -> { Graph.prefs.subSearchLang = code; searchOnline() } }
+        val langs = listOf("ita", "eng") + SEARCH_LANGS.sortedBy { langName(it) }
+        val rows = listOf(TrackOption(Lang.s.autoSearchLanguagesChoice, null, chosen.isEmpty(), pick(""))) +
+            langs.map { TrackOption(langName(it), null, it == chosen, pick(it)) }
+        showOnline(rows, title = Lang.s.chooseSubLanguage)
+        onLangPage = true
     }
 
     private fun errorText(e: Throwable) = (e as? ApiException)?.detail ?: e.message
@@ -587,10 +679,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private fun searchOnline() {
         val f = file ?: return
         val back = TrackOption(Lang.s.backToSubtitles, null, false) { backToTracks() }
+        val langs = searchLangs()
+        lastOnlineRows = null
         showOnline(listOf(TrackOption(Lang.s.searching, null, false) {}))
         lifecycleScope.launch {
-            val r = runCatching { Graph.api.subSearch(f.id, if (Lang.code == "en") "eng" else "ita,eng") }
-            if (!onlineMode || ui.sheet != "subs" || file?.id != f.id) return@launch
+            val r = runCatching { Graph.api.subSearch(f.id, langs) }
+            // Gone from the panel meanwhile, or another search started (a new language was picked).
+            if (!onlineMode || onLangPage || ui.sheet != "subs" || file?.id != f.id || langs != searchLangs()) return@launch
             r.onSuccess { res ->
                 val rows = res.results.take(60).map { x ->
                     TrackOption(listOfNotNull(langName(x.lang), x.name.ifBlank { null }).joinToString(" · "),
@@ -601,9 +696,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 }
                 val errors = res.errors.map { TrackOption(it.message, null, false) { backToTracks() } }
                 val empty = if (rows.isEmpty()) listOf(TrackOption(Lang.s.noSubsFound, null, false) { backToTracks() }) else emptyList()
-                showOnline(rows + empty + errors + back)
+                val page = listOf(languageRow()) + rows + empty + errors + back
+                lastOnlineRows = page
+                showOnline(page, focusFirstResult = true)
             }.onFailure { e ->
-                showOnline(listOf(TrackOption(Lang.s.searchFailed, errorText(e), false) { backToTracks() }, back))
+                val page = listOf(languageRow(), TrackOption(Lang.s.searchFailed, errorText(e), false) { backToTracks() }, back)
+                lastOnlineRows = page
+                showOnline(page, focusFirstResult = true)
             }
         }
     }
@@ -647,6 +746,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // so a stop is not "the user left": pause, then carry on when we are visible again.
     override fun onStop() {
         super.onStop()
+        commitScrub()
         report()
         resumeOnStart = player.playWhenReady
         player.pause()

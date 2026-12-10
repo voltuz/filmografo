@@ -65,6 +65,10 @@ class Prefs(context: Context) {
     var skipForwardS: Int
         get() = sp.getInt("skip_fwd", 30)
         set(v) = sp.edit().putInt("skip_fwd", v).apply()
+    /** Language of the online subtitle search (ISO 639-2, e.g. "fre"); "" = automatic (app language, then English). */
+    var subSearchLang: String
+        get() = sp.getString("sub_search_lang", "") ?: ""
+        set(v) = sp.edit().putString("sub_search_lang", v).apply()
 
     /** Subtitle delay set in the player for one video file (ms, positive = later). 0 is not stored. */
     fun subDelayMs(fileId: Long): Long = sp.getLong("sub_delay_$fileId", 0L)
