@@ -15,6 +15,8 @@ export function render(main, rest, params) {
   const table = h("tbody");
   const more = h("div", { class: "row", style: { justifyContent: "center", marginTop: "14px" } });
   const count = h("span", { class: "muted small" });
+  // Back from a title: load as many rows as were showing (history.state.rows), so app.js can scroll back to it.
+  const shown = history.state?.rows || 0;
 
   const seg = (opts, get, set) => {
     const el = h("div", { class: "seg" }, opts.map(([k, label]) => h("button", {
@@ -27,18 +29,22 @@ export function render(main, rest, params) {
   const search = h("input", { type: "search", placeholder: t("library.search"), value: q,
     style: { maxWidth: "380px" }, oninput: () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value; load(true); }, 250); } });
 
-  async function load(reset) {
+  async function load(reset, upTo = 0) {
     if (reset) { offset = 0; clear(table); }
     const my = ++seq;
-    const url = `/api/admin/items?type=${type}&filter=${filter}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${PAGE}`;
-    history.replaceState(null, "", `#/libreria?type=${type}&filter=${filter}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+    history.replaceState(history.state, "", `#/libreria?type=${type}&filter=${filter}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
     try {
-      const r = await api(url);
-      if (my !== seq) return;
-      count.textContent = plural(r.total, "count.title");
-      if (!r.items.length && !offset) table.append(h("tr", {}, h("td", { colspan: 5, class: "empty" }, t("library.none"))));
-      for (const it of r.items) table.append(row(it));
-      offset += r.items.length;
+      let r;
+      do {
+        const limit = Math.min(500, Math.max(PAGE, upTo - offset));
+        r = await api(`/api/admin/items?type=${type}&filter=${filter}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`);
+        if (my !== seq) return;
+        count.textContent = plural(r.total, "count.title");
+        if (!r.items.length && !offset) table.append(h("tr", {}, h("td", { colspan: 5, class: "empty" }, t("library.none"))));
+        for (const it of r.items) table.append(row(it));
+        offset += r.items.length;
+      } while (r.items.length && offset < upTo && offset < r.total);
+      history.replaceState({ ...history.state, rows: offset }, "");
       clear(more, offset < r.total ? btn(t("library.more", { n: num(r.total - offset) }), () => load(false)) : null);
     } catch (e) { toastError(e); }
   }
@@ -52,7 +58,7 @@ export function render(main, rest, params) {
       h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, ["", t("col.title"), t("col.type"), t("col.files"), t("col.status")].map((label) => h("th", {}, label)))), table)),
       more));
-  load(true);
+  load(true, shown);
 }
 
 function row(it) {

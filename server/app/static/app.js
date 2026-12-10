@@ -88,8 +88,47 @@ async function logout() {
   loginScreen(false);
 }
 
+// Each history entry remembers how far down its page was (history.state.y), so Back and Forward land where
+// you left the page instead of at the top. A link click makes a new entry with no state: that starts at the top.
+history.scrollRestoration = "manual";
+let saveTimer, restoring = null;
+function saveScroll() {
+  clearTimeout(saveTimer);
+  if (!restoring) history.replaceState({ ...history.state, y: window.scrollY }, "");
+}
+window.addEventListener("scroll", () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveScroll, 150); }, { passive: true });
+// A click that opens another page: save before the hash changes, the debounce would be too late.
+document.addEventListener("click", saveScroll, true);
+
+// Views draw asynchronously, so the page is too short for the saved position at first: follow it as it grows,
+// for up to 4 s, and give up as soon as you scroll or press a key yourself.
+const STOP = ["wheel", "touchstart", "keydown", "mousedown"];
+function restoreScroll(y) {
+  let timer;
+  const grow = new ResizeObserver(() => step());
+  const done = () => {
+    grow.disconnect();
+    clearTimeout(timer);
+    for (const ev of STOP) window.removeEventListener(ev, done, true);
+    if (restoring === done) restoring = null;
+  };
+  const step = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo(0, Math.min(y, max));
+    if (max >= y) done();
+  };
+  restoring = done;
+  for (const ev of STOP) window.addEventListener(ev, done, { capture: true, passive: true });
+  timer = setTimeout(done, 4000);
+  grow.observe(main);
+  step();
+}
+
 function route() {
   if (!main) return;
+  clearTimeout(saveTimer);
+  restoring?.();
+  const y = history.state?.y || 0;
   const [pathPart, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const [path, ...rest] = pathPart.split("/");
   const params = new URLSearchParams(query);
@@ -106,6 +145,7 @@ function route() {
     console.error(e);
     toastError(e);
   }
+  if (y) restoreScroll(y);
 }
 
 window.addEventListener("hashchange", route);
