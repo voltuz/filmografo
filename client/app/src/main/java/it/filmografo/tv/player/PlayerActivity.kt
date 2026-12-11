@@ -39,6 +39,7 @@ import it.filmografo.tv.Graph
 import it.filmografo.tv.data.Card
 import it.filmografo.tv.data.Detail
 import it.filmografo.tv.data.MediaFile
+import it.filmografo.tv.data.PlaybackSync
 import it.filmografo.tv.data.ApiException
 import it.filmografo.tv.data.ExternalSub
 import it.filmografo.tv.data.ProgressBody
@@ -192,6 +193,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         ui.controls = false; ui.sheet = null
         audioPref = d.resume?.audio?.takeUnless { it == AUTO }; subPref = d.resume?.sub?.takeUnless { it == AUTO }
         tracksApplied = false
+        positioned = false
         pendingSubId = null; keepAudioKey = null; onlineMode = false; ui.sheetTitle = null
         scrubJob?.cancel(); scrubJob = null; scrubTarget = null
         upNextCancelled = false
@@ -312,16 +314,24 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
     private var autoAudioKey: String? = null
     private var autoTextKey: String? = null
+    /**
+     * The file has loaded at its start position. Before that the player's position is 0 (or still the previous
+     * episode's), so leaving during loading must not report it: it would wipe the title's resume point.
+     */
+    private var positioned = false
 
-    private fun report(finished: Boolean = false) {
+    /** [final]: the player is closing; the screens it goes back to wait for this report before reloading. */
+    private fun report(finished: Boolean = false, final: Boolean = false) {
         val d = detail ?: return
         val f = file ?: return
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: f.info.durationMs
+        if (!finished && !positioned) return
         val pos = if (finished) dur else player.currentPosition
         if (dur <= 0) return
         val (audio, sub) = currentPrefs()
         val body = ProgressBody(pos, dur, f.id, audio, sub)
-        reportScope.launch { runCatching { Graph.api.progress(d.id, body) } }
+        val job = reportScope.launch { runCatching { Graph.api.progress(d.id, body) } }
+        if (final) PlaybackSync.track(job)
     }
 
     override fun playNext() {
@@ -369,10 +379,10 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_READY) ui.loading = false
+            if (state == Player.STATE_READY) { ui.loading = false; positioned = true }
             if (state == Player.STATE_ENDED) {
                 if (detail?.next != null && !upNextCancelled) playNext()
-                else { report(finished = true); finish() }
+                else { report(finished = true, final = true); finish() }
             }
         }
 
@@ -770,6 +780,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     private var resumeOnStart = false
+
+    // Runs before the screen below comes back and reloads: send the position now, so it already counts.
+    override fun onPause() {
+        super.onPause()
+        commitScrub()
+        report(final = true)
+    }
 
     // A refresh-rate switch makes the Shield stop and restart the activity while HDMI resyncs,
     // so a stop is not "the user left": pause, then carry on when we are visible again.

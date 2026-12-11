@@ -15,8 +15,8 @@ android {
         applicationId = "it.filmografo.tv"
         minSdk = 30 // Shield TV runs Android 11
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.8.1"
+        versionCode = 20
+        versionName = "1.8.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // Shield TV
     }
 

@@ -66,6 +66,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import it.filmografo.tv.Graph
+import it.filmografo.tv.data.PlaybackSync
 import it.filmografo.tv.data.Card as CardData
 
 // ---------------------------------------------------------------- data loading helpers
@@ -99,6 +100,7 @@ fun <T> load(vararg keys: Any?, cacheKey: String? = null, block: suspend () -> T
     val state = produceState<Load<T>>(cached?.let { Load.Ok(it) } ?: Load.Loading, *keys, cacheKey) {
         if (value !is Load.Ok) cacheKey?.let { k -> (loadCache[k] as T?)?.let { value = Load.Ok(it) } }
         value = try {
+            PlaybackSync.settle()
             val v = block()
             if (cacheKey != null && v != null) loadCache[cacheKey] = v
             Load.Ok(v)

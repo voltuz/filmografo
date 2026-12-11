@@ -114,7 +114,9 @@ fun HomeScreen(nav: Nav) {
                 } }
             }
         }
-        RestoreFocus(memory)
+        // Coming back from the player, the reload can take away the card that had focus (a film just
+        // finished leaves "Continua a guardare"): focus again, on the first card if that one is gone.
+        RestoreFocus(memory, key = home)
     }
     menuFor?.let { c ->
         PlayMenu(c, nav, onDismiss = { menuFor = null })
