@@ -56,8 +56,18 @@ object TrackRules {
         return codec + f.channelCount.coerceAtLeast(0)
     }
 
+    /**
+     * A track's position in the file. Media3 lists tracks renderer by renderer (a DTS-HD track decoded by
+     * FFmpeg comes after the Dolby tracks), but names each group of the file after its index there ("3", or
+     * "0:3" when side-loaded subtitles are merged in). Side-loaded subtitles go last, in the order they came.
+     */
+    fun fileOrder(g: Tracks.Group): Int =
+        if (g.getTrackFormat(0).id?.contains("ext-") == true) Int.MAX_VALUE
+        else g.mediaTrackGroup.id.substringAfterLast(':').toIntOrNull() ?: Int.MAX_VALUE
+
+    /** Playable tracks of [type], in file order. */
     fun picks(tracks: Tracks, type: Int): List<Pick> =
-        tracks.groups.filter { it.type == type }.flatMap { g ->
+        tracks.groups.filter { it.type == type }.sortedBy { fileOrder(it) }.flatMap { g ->
             (0 until g.length).filter { g.isTrackSupported(it, true) }.map { Pick(g.mediaTrackGroup, it) }
         }
 

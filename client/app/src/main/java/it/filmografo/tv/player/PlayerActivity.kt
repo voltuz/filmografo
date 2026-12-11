@@ -597,12 +597,21 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ui.options = trackOptions(kind)
             }
         }
+        // The NAS lists tracks in file order, Media3 renderer by renderer: put ours back in file order
+        // before pairing them with its labels (see TrackRules.fileOrder).
+        val rows = groups.flatMap { g -> (0 until g.length).map { g to it } }.sortedBy { (g, _) -> TrackRules.fileOrder(g) }
+        val embeddedFormats = rows.map { (g, i) -> g.getTrackFormat(i) }.filterNot { it.id?.contains("ext-") == true }
+        val audioInfo = if (type != C.TRACK_TYPE_AUDIO) emptyList() else pairInfo(embeddedFormats, info?.audio.orEmpty()) { f, a ->
+            (a.channels == null || f.channelCount <= 0 || a.channels == f.channelCount) && (f.label ?: "") == (a.title ?: "")
+        }
+        val subInfo = if (type != C.TRACK_TYPE_TEXT) emptyList() else
+            pairInfo(embeddedFormats, info?.subs.orEmpty()) { f, s -> (f.label ?: "") == (s.title ?: "") }
         var embedded = 0
-        for (g in groups) for (i in 0 until g.length) {
+        for ((g, i) in rows) {
             val f = g.getTrackFormat(i)
             val external = f.id?.contains("ext-") == true
             val (title, detail) = if (type == C.TRACK_TYPE_AUDIO) {
-                val a = info?.audio?.getOrNull(embedded)
+                val a = audioInfo.getOrNull(embedded)
                 val lang = langName(a?.lang ?: f.language)
                 (a?.label?.let { "$lang · $it" } ?: lang) to listOfNotNull(
                     if (a?.commentary == true) Lang.s.commentary else null, a?.title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
@@ -615,7 +624,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                     else -> Lang.s.externalFile
                 }
             } else {
-                val sInfo = info?.subs?.getOrNull(embedded)
+                val sInfo = subInfo.getOrNull(embedded)
                 val lang = langName(sInfo?.lang ?: f.language)
                 val extra = listOfNotNull(if (sInfo?.forced == true) Lang.s.forcedTag else null, if (sInfo?.sdh == true) "SDH" else null)
                 (if (extra.isEmpty()) lang else "$lang (${extra.joinToString(", ")})") to
@@ -634,6 +643,20 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             out += TrackOption(Lang.s.searchOnline, Lang.s.searchOnlineDetail, false) { searchOnline() }
         }
         return out
+    }
+
+    /**
+     * The NAS's entry for each embedded track, both lists in file order. Paired by position when the counts
+     * agree; otherwise (Media3 skipped a track it cannot read) by [same], so a skipped track shifts no label.
+     */
+    private fun <T> pairInfo(formats: List<Format>, infos: List<T>, same: (Format, T) -> Boolean): List<T?> {
+        if (formats.size == infos.size) return infos
+        var next = 0
+        return formats.map { f ->
+            val k = (next until infos.size).firstOrNull { same(f, infos[it]) } ?: return@map null
+            next = k + 1
+            infos[k]
+        }
     }
 
     // ---------------------------------------------------------------- subtitles from the internet
@@ -799,6 +822,9 @@ class StatsCollector : AnalyticsListener {
     override fun onDroppedVideoFrames(t: AnalyticsListener.EventTime, count: Int, elapsedMs: Long) { dropped += count }
     override fun onBandwidthEstimate(t: AnalyticsListener.EventTime, loadMs: Int, bytes: Long, bitrate: Long) { bitrateEstimate = bitrate }
     override fun onAudioTrackInitialized(t: AnalyticsListener.EventTime, config: AudioSink.AudioTrackConfig) {
+        // Bitstreamed audio goes through no decoder: don't keep showing the one of the previous track.
+        if (config.encoding != C.ENCODING_PCM_16BIT && config.encoding != C.ENCODING_PCM_FLOAT &&
+            config.encoding != C.ENCODING_PCM_24BIT && config.encoding != C.ENCODING_PCM_32BIT) audioDecoder = null
         audioOutput = when (config.encoding) {
             C.ENCODING_DOLBY_TRUEHD -> "Passthrough TrueHD (bitstream)"
             C.ENCODING_E_AC3_JOC -> "Passthrough DD+ Atmos (bitstream)"
@@ -831,7 +857,7 @@ class StatsCollector : AnalyticsListener {
             "Video" to (v?.let { "${it.codecs ?: it.sampleMimeType} · ${it.width}×${it.height} · ${fps?.let { f -> String.format(Lang.locale, "%.3f fps", f) } ?: "?"}" } ?: "–"),
             str.statRange to gamut,
             str.statVideoDecoder to (videoDecoder ?: "–"),
-            "Audio" to (a?.let { "${it.sampleMimeType} · ${it.channelCount} ch · ${it.language ?: "?"}" } ?: "–"),
+            "Audio" to (a?.let { listOfNotNull(it.sampleMimeType, "${it.channelCount} ch", it.language ?: "?", it.label).joinToString(" · ") } ?: "–"),
             str.statAudioOutput to (audioOutput ?: "–"),
             audioDecoder?.let { str.statAudioDecoder to it },
             str.subtitles to (TrackRules.selected(player.currentTracks).second?.let { t ->
