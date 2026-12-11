@@ -3,6 +3,7 @@ package it.filmografo.tv.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,9 +47,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -311,7 +314,10 @@ fun SearchScreen(nav: Nav) {
     RequestFocusOnce(field)
 }
 
-/** Pill-shaped, D-pad friendly text field (Select opens the on-screen keyboard). */
+/**
+ * Pill-shaped, D-pad friendly text field. Moving onto it only focuses the pill: the
+ * on-screen keyboard opens when OK is pressed on it, and arrows, Back or Done leave typing.
+ */
 @Composable
 fun TvTextField(
     value: String,
@@ -323,9 +329,30 @@ fun TvTextField(
     onDone: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val pill = remember { FocusRequester() }
+    val input = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun stopEditing() {
+        keyboard?.hide()
+        pill.requestFocus()
+        editing = false
+    }
+    LaunchedEffect(editing) {
+        if (editing) { input.requestFocus(); keyboard?.show() }
+    }
     Row(
         modifier
+            .focusRequester(pill)
+            .onFocusChanged { focused = it.hasFocus }
+            .onKeyEvent { e ->
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (editing || !ok) return@onKeyEvent false
+                if (e.type == KeyEventType.KeyUp) editing = true
+                true
+            }
+            .focusable()
             .background(if (focused) pal.surfaceHigh else pal.surface, PillShape)
             .border(BorderStroke(2.dp, if (focused) pal.accent else pal.hairline), PillShape)
             .padding(horizontal = 22.dp, vertical = 14.dp),
@@ -341,17 +368,34 @@ fun TvTextField(
                 cursorBrush = SolidColor(pal.accent),
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onDone?.invoke() ?: focusManager.moveFocus(FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-                    // On a TV the arrows move between controls, never the text cursor.
+                keyboardActions = KeyboardActions(onDone = {
+                    stopEditing()
+                    onDone?.invoke() ?: focusManager.moveFocus(FocusDirection.Down)
+                }),
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(input)
+                    // Reachable only through OK on the pill, so D-pad focus never opens the keyboard.
+                    .focusProperties { canFocus = editing }
+                    .onFocusChanged { if (!it.isFocused && editing) editing = false }
+                    // On a TV the arrows move between controls, never the text cursor;
+                    // Back (keyboard already hidden) returns to the pill.
                     .onPreviewKeyEvent { e ->
                         val dir = when (e.key) {
                             Key.DirectionLeft -> FocusDirection.Left; Key.DirectionRight -> FocusDirection.Right
                             Key.DirectionUp -> FocusDirection.Up; Key.DirectionDown -> FocusDirection.Down
                             else -> null
                         }
-                        if (dir != null && e.type == KeyEventType.KeyDown) focusManager.moveFocus(dir)
-                        dir != null
+                        when {
+                            dir != null -> {
+                                if (e.type == KeyEventType.KeyDown) { stopEditing(); focusManager.moveFocus(dir) }
+                                true
+                            }
+                            e.key == Key.Back -> {
+                                if (e.type == KeyEventType.KeyUp) stopEditing()
+                                true
+                            }
+                            else -> false
+                        }
                     },
                 decorationBox = { inner ->
                     if (value.isEmpty()) Text(placeholder, color = pal.muted, fontSize = 18.sp, fontFamily = Sans)
