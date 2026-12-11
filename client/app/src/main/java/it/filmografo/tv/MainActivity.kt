@@ -18,6 +18,11 @@ class MainActivity : ComponentActivity() {
         handlePlayIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        it.filmografo.tv.data.Updater.onResume(this)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handlePlayIntent(intent)

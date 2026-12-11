@@ -70,6 +70,17 @@ class Prefs(context: Context) {
         get() = sp.getString("sub_search_lang", "") ?: ""
         set(v) = sp.edit().putString("sub_search_lang", v).apply()
 
+    /** The version whose update popup was answered "Later": it isn't shown again for that version. */
+    var updateDismissed: String
+        get() = sp.getString("update_dismissed", "") ?: ""
+        set(v) = sp.edit().putString("update_dismissed", v).apply()
+
+    /** The version whose install is waiting for "install unknown apps" to be allowed. Android kills the app when
+     *  that switch changes, so this survives the restart and the update carries on as soon as the app is back. */
+    var updateAwaitingPermission: String
+        get() = sp.getString("update_awaiting_permission", "") ?: ""
+        set(v) = sp.edit().putString("update_awaiting_permission", v).apply()
+
     /** Subtitle delay set in the player for one video file (ms, positive = later). 0 is not stored. */
     fun subDelayMs(fileId: Long): Long = sp.getLong("sub_delay_$fileId", 0L)
     fun setSubDelayMs(fileId: Long, ms: Long) {

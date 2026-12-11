@@ -188,6 +188,8 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             }, selected = confirm)
         }
 
+        Group(s.updates) { UpdateSettings() }
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Filmografo ${BuildConfigCompat.VERSION}", color = pal.muted, style = MaterialTheme.typography.bodySmall)
             // Required by TMDB's API terms of use.

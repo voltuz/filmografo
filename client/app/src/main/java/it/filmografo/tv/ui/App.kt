@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import androidx.tv.material3.TabRow
 import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import it.filmografo.tv.Graph
+import it.filmografo.tv.data.Updater
 import it.filmografo.tv.R
 import it.filmografo.tv.data.Card
 import it.filmografo.tv.player.PlayerActivity
@@ -172,6 +174,7 @@ private fun AppContent() {
         }
         RefreshNotice()
     }
+    UpdatePopup()
 }
 
 private fun androidx.navigation.NavGraphBuilder.tab(route: String, content: @Composable () -> Unit) {
@@ -190,6 +193,7 @@ private fun TopBar(current: String, go: (String) -> Unit) {
     var pendingJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(current) { if (pending == current) pending = null }
     val selected = tabs.indexOfFirst { it.route == (pending ?: current) }.coerceAtLeast(0)
+    val update by Updater.state.collectAsState()
     Row(
         Modifier.fillMaxWidth()
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -253,8 +257,13 @@ private fun TopBar(current: String, go: (String) -> Unit) {
                 ) {
                     val label = d.label(Lang.s)
                     if (label == null) {
-                        Icon(Icons.Outlined.Settings, contentDescription = Lang.s.settings,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp).size(20.dp))
+                        Box {
+                            Icon(Icons.Outlined.Settings, contentDescription = Lang.s.settings,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp).size(20.dp))
+                            // An update is waiting (see UpdatePopup / Settings → Updates).
+                            if (update.release != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 9.dp)
+                                .size(8.dp).background(pal.accent, androidx.compose.foundation.shape.CircleShape))
+                        }
                     } else {
                         Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

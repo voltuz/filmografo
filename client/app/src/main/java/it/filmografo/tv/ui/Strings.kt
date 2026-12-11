@@ -216,6 +216,21 @@ interface Strings {
     val roleWriter: String
     val rolePhotography: String
     val roleCreator: String
+
+    // ---------------------------------------------------------------- app updates (UpdateDialog.kt, Settings)
+    val updates: String
+    fun updateAvailable(version: String): String
+    fun installedVersion(version: String): String
+    val updateNow: String
+    val updateLater: String
+    val update: String
+    val checkUpdates: String
+    val checkingUpdates: String
+    val upToDate: String
+    fun downloadingUpdate(percent: Int): String
+    val installingUpdate: String
+    val allowInstalls: String
+    fun updateFailed(detail: String?): String
     val noSubsFound: String
     val searchFailed: String
     val downloadingSub: String
@@ -423,6 +438,19 @@ object It : Strings {
     override val roleWriter = "Sceneggiatura"
     override val rolePhotography = "Fotografia"
     override val roleCreator = "Ideazione"
+    override val updates = "Aggiornamenti"
+    override fun updateAvailable(version: String) = "Filmografo $version disponibile"
+    override fun installedVersion(version: String) = "Versione installata: $version"
+    override val updateNow = "Aggiorna ora"
+    override val updateLater = "Più tardi"
+    override val update = "Aggiorna"
+    override val checkUpdates = "Cerca aggiornamenti"
+    override val checkingUpdates = "Ricerca in corso…"
+    override val upToDate = "Hai l'ultima versione"
+    override fun downloadingUpdate(percent: Int) = "Download… $percent %"
+    override val installingUpdate = "Installazione…"
+    override val allowInstalls = "Prima consenti a Filmografo di installare app: nella schermata che si apre attiva Filmografo, poi riapri Filmografo: l'aggiornamento riparte da solo."
+    override fun updateFailed(detail: String?) = "Aggiornamento non riuscito" + (detail?.let { ": $it" } ?: "")
     override val noSubsFound = "Nessun sottotitolo trovato"
     override val searchFailed = "Ricerca non riuscita"
     override val downloadingSub = "Download in corso…"
@@ -631,6 +659,19 @@ object En : Strings {
     override val roleWriter = "Screenplay"
     override val rolePhotography = "Cinematography"
     override val roleCreator = "Created by"
+    override val updates = "Updates"
+    override fun updateAvailable(version: String) = "Filmografo $version available"
+    override fun installedVersion(version: String) = "Installed version: $version"
+    override val updateNow = "Update now"
+    override val updateLater = "Later"
+    override val update = "Update"
+    override val checkUpdates = "Check for updates"
+    override val checkingUpdates = "Checking…"
+    override val upToDate = "You have the latest version"
+    override fun downloadingUpdate(percent: Int) = "Downloading… $percent %"
+    override val installingUpdate = "Installing…"
+    override val allowInstalls = "First allow Filmografo to install apps: switch Filmografo on in the screen that opens, then open Filmografo again: the update carries on by itself."
+    override fun updateFailed(detail: String?) = "Update failed" + (detail?.let { ": $it" } ?: "")
     override val noSubsFound = "No subtitles found"
     override val searchFailed = "Search failed"
     override val downloadingSub = "Downloading…"
