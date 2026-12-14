@@ -54,6 +54,12 @@ interface Strings {
     val markWatched: String
     val series: String
     fun saga(name: String): String
+    /** Bonus content: the film page's button, the list's heading, and its empty state. */
+    fun extrasButton(n: Int): String
+    val extras: String
+    fun extrasCount(n: Int): String
+    val noExtras: String
+    val extrasHoldHint: String
     val chooseVersion: String
     /** Appended to "Dolby Vision P7" for dual-layer discs. */
     val dualLayer: String
@@ -293,6 +299,11 @@ object It : Strings {
     override val markWatched = "Segna come visto"
     override val series = "Serie"
     override fun saga(name: String) = "Saga: $name"
+    override fun extrasButton(n: Int) = "Contenuti extra ($n)"
+    override val extras = "Contenuti extra"
+    override fun extrasCount(n: Int) = if (n == 1) "1 contenuto" else "$n contenuti"
+    override val noExtras = "Nessun contenuto extra"
+    override val extrasHoldHint = "Tieni premuto OK per ripartire dall'inizio"
     override val chooseVersion = "Scegli la versione"
     override val dualLayer = " (doppio strato)"
     override fun subtitleTrack(language: String, forced: Boolean, external: Boolean) =
@@ -512,6 +523,11 @@ object En : Strings {
     override val markWatched = "Mark as watched"
     override val series = "Series"
     override fun saga(name: String) = "Saga: $name"
+    override fun extrasButton(n: Int) = "Bonus content ($n)"
+    override val extras = "Bonus content"
+    override fun extrasCount(n: Int) = if (n == 1) "1 clip" else "$n clips"
+    override val noExtras = "No bonus content"
+    override val extrasHoldHint = "Hold OK to start over"
     override val chooseVersion = "Choose a version"
     override val dualLayer = " (dual layer)"
     override fun subtitleTrack(language: String, forced: Boolean, external: Boolean): String {

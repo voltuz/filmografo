@@ -1,3 +1,5 @@
+import pytest
+
 from app import probe
 
 
@@ -84,3 +86,52 @@ def test_attached_cover_art_is_not_the_video():
     info = probe.summarize(data)
     assert info["video"]["codec"] == "hevc"
     assert info["badges"][:2] == ["4K", "HDR10"]
+
+
+# ---------------------------------------------------------------- Matroska headers (ffprobe fallback)
+def _el(eid: int, payload: bytes) -> bytes:
+    """One EBML element: its id bytes, an 8-byte size, the payload."""
+    return eid.to_bytes((eid.bit_length() + 7) // 8, "big") + (0x01 << 56 | len(payload)).to_bytes(8, "big") + payload
+
+
+def _mkv(tmp_path, unknown_segment=False):
+    import struct
+    info = _el(0x1549A966, _el(0x2AD7B1, (1_000_000).to_bytes(3, "big")) + _el(0x4489, struct.pack(">d", 937040.0))
+               + _el(0x7BA9, b"15. Scale"))
+    video = _el(0xAE, _el(0xD7, b"\x01") + _el(0x83, b"\x01") + _el(0x86, b"V_MPEGH/ISO/HEVC")
+                + _el(0x23E383, (40_000_000).to_bytes(4, "big"))
+                + _el(0xE0, _el(0xB0, (1280).to_bytes(2, "big")) + _el(0xBA, (740).to_bytes(2, "big"))
+                      + _el(0x55B0, _el(0x55B2, b"\x0a") + _el(0x55BA, b"\x10"))))
+    audio = _el(0xAE, _el(0xD7, b"\x02") + _el(0x83, b"\x02") + _el(0x86, b"A_AC3") + _el(0x22B59C, b"ita")
+                + _el(0xE1, _el(0x9F, b"\x06")))
+    sub = _el(0xAE, _el(0xD7, b"\x03") + _el(0x83, b"\x11") + _el(0x86, b"S_VOBSUB") + _el(0x22B59C, b"und")
+              + _el(0x22B59D, b"it-IT") + _el(0x55AA, b"\x01") + _el(0x536E, b"Forced"))
+    body = info + _el(0x1654AE6B, sub + video + audio) + _el(0x1F43B675, b"\x00" * 64)
+    segment = (bytes.fromhex("18538067") + bytes.fromhex("01FFFFFFFFFFFFFF") + body) if unknown_segment \
+        else _el(0x18538067, body)
+    f = tmp_path / "x.mkv"
+    f.write_bytes(_el(0x1A45DFA3, _el(0x4282, b"matroska")) + segment)
+    return f
+
+
+@pytest.mark.parametrize("unknown_segment", [False, True])
+def test_matroska_headers_read_like_ffprobe(tmp_path, unknown_segment):
+    info = probe.summarize(probe.read_matroska(_mkv(tmp_path, unknown_segment)))
+    assert info["duration_ms"] == 937040
+    assert info["video"]["codec"] == "hevc" and (info["video"]["width"], info["video"]["height"]) == (1280, 740)
+    assert info["video"]["fps"] == 25.0 and info["video"]["bit_depth"] == 10 and info["video"]["hdr"] == ["HDR10"]
+    assert [(a["label"], a["lang"]) for a in info["audio"]] == [("Dolby Digital 5.1", "ita")]
+    assert [(s["format"], s["lang"], s["forced"]) for s in info["subs"]] == [("VobSub", "ita", True)]
+
+
+def test_ffprobe_failure_falls_back_to_matroska_headers(tmp_path, monkeypatch):
+    import subprocess
+
+    def fail(*a, **kw):
+        raise subprocess.CalledProcessError(1, "ffprobe", stderr=b"Could not open codec for input stream 2\n")
+    monkeypatch.setattr(probe.subprocess, "run", fail)
+    assert probe.summarize(probe.run_ffprobe(_mkv(tmp_path)))["duration_ms"] == 937040
+    junk = tmp_path / "junk.mkv"
+    junk.write_bytes(b"not a matroska file at all")
+    with pytest.raises(subprocess.CalledProcessError):
+        probe.run_ffprobe(junk)

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, naming, probe, store
+from . import db, extras, naming, probe, store
 from .tmdb import TMDB, client as tmdb_client
 
 log = logging.getLogger("filmografo.scan")
@@ -233,6 +233,8 @@ def _healthy(root: Path) -> bool:
 def _scan(full: bool, only: list[dict] | None = None) -> None:
     tmdb = tmdb_client()
     work: list[tuple[str, Path, Path | None]] = []
+    extra_work: list[tuple[Path, list[Path]]] = []
+    extra_roots: list[Path] = []
     healthy_roots: list[Path] = []
     status.phase = "discovery"
     libs = only if only is not None else [lib for lib in store.libraries() if lib["enabled"]]
@@ -246,9 +248,12 @@ def _scan(full: bool, only: list[dict] | None = None) -> None:
         if lib["kind"] == "movies":
             # A season pack dropped into the movie folder is still a show.
             work += [("episode" if naming.looks_like_episode(p) else "movie", p, f) for p, f in discover_movies(root)]
-        else:
+        elif lib["kind"] == "shows":
             work += [("episode", p, f) for p, f in discover_episodes(root)]
-    status.files_total = len(work)
+        elif lib["kind"] == "extras":
+            extra_roots.append(root)
+            extra_work += extras.discover(root)
+    status.files_total = len(work) + sum(len(files) for _, files in extra_work)
 
     status.phase = "probing"
     matcher = Matcher(tmdb)
@@ -280,7 +285,13 @@ def _scan(full: bool, only: list[dict] | None = None) -> None:
             log.exception("failed on %s", path)
             status.errors.append(f"{path.name}: {e}")
 
+    # Bonus content last: it is matched to the films found above.
+    status.phase = "extras"
+    extras_seen = extras.scan(extras.Context(matcher, extra_roots), extra_work, full, status) if extra_work else set()
+
     status.phase = "cleanup"
+    extras.cleanup(extras_seen, [r for r in healthy_roots if r in extra_roots],
+                   store.roots("extras", enabled_only=True), everything=only is None)
     # A file under none of the enabled folders (reachable or not) belongs to a folder that was removed or
     # disabled, so its title disappears. Offline folders are still "configured": their titles stay.
     configured = [_prefix(p) for p in store.roots(enabled_only=True)]

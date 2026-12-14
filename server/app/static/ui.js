@@ -203,7 +203,7 @@ export function card(title, subtitle, actions, ...body) {
     body);
 }
 
-const PHASES = ["discovery", "probing", "cleanup", "idle"];
+const PHASES = ["discovery", "probing", "extras", "cleanup", "idle"];
 export const phaseLabel = (p) => (PHASES.includes(p) ? t(`phase.${p}`) : p);
 
 export function poster(src, title, cls = "thumb") {

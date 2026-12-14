@@ -89,6 +89,8 @@ Screenshots in English; Italian is the default and one setting away (see [Langua
 - **Subtitles from the internet:** missing ones can be searched on **OpenSubtitles.com** and **SubDL** from the
   player (Sottotitoli → *Cerca online…*) or the control panel, or uploaded by hand in the panel. See
   [Online subtitles](#online-subtitles--sottotitoli-online).
+- **Bonus content:** a separate folder of Blu-ray extras (featurettes, documentaries, trailers), attached to
+  each film and browsed from its page (*Contenuti extra*). See [Bonus content](#bonus-content--contenuti-extra).
 - **Library:** scene-style and MakeMKV file names (`Heat_t00.mkv` in a `Heat/` folder), several versions
   of the same film (4K / 1080p, Theatrical / Director's Cut), season packs, `Extras/` folders ignored.
 - **Metadata from TMDB in Italian** (or English, French, German, Spanish; English fallback): posters,
@@ -292,6 +294,24 @@ TV Series/The.Sopranos.S01.BluRay.1080p/The.Sopranos.S01E01….mkv
 Film/Movie.2019.it.srt / Movie.2019.ita.forced.srt          ← sidecar subtitles next to the video
 ```
 
+### Bonus content / Contenuti extra
+
+Keep the discs' extras in a folder of their own, next to the films, one folder per film named like the film's
+folder (a pack folder with one subfolder per film works too):
+
+```
+Film - Bonus Content/Heat/Heat - Disc 2_t00.mkv …                 ← MakeMKV rips are fine
+Film - Bonus Content/Apocalypse Now - UHD/Apocalypse Now - extra/…   ← subfolders become sections
+Film - Bonus Content/LOTR Appendices/1. The Fellowship Of The Ring/4. Designing Middle-Earth.mkv
+```
+
+Add it in the control panel → **Cartelle** as *Contenuti extra*. Each folder is matched to a film: same folder
+name as the film's, else TMDB, else the film's title. The film's page on the TV then has a **Contenuti extra**
+button that lists the clips, with resume and watched marks (they stay out of *Continua a guardare*). Clips take
+their name from the file when it has one (`Designing Middle-Earth`); MakeMKV names become *Extra 1, 2…*.
+In the panel's **Contenuti extra** page you can rename any clip, hide the junk (menu loops, warnings) and give a
+folder to another film; those choices survive rescans. As always, clips are sent as their original bytes.
+
 ### Online subtitles / Sottotitoli online
 
 Set up the sources once in the control panel → Impostazioni → **Sottotitoli online**:
@@ -329,11 +349,12 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | `GET /api/subs/{id}`, `GET /api/img/{kind}/{path}` | external subtitles (sidecar, downloaded, uploaded), cached TMDB images |
 | `GET /api/files/{file_id}/subs/search[?langs=ita,eng&q=]` · `POST /api/files/{file_id}/subs/download` | search OpenSubtitles / SubDL; download one result (`{provider, ref, lang, forced, sdh, label}`) |
 | `PUT /api/progress/{id}`, `POST /api/watched/{id}` | playback state |
+| `GET /api/items/{id}/extras` · `GET /api/extras/{id}` · `GET /api/extras/{id}/stream` · `PUT /api/extras/{id}/progress` | a film's bonus content in sections; one clip (shaped like a title's details); its original bytes; its playback state |
 | `GET /api/collections`, `GET /api/collections/{id}` | collections |
 | `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |
 | `GET /api/search?q=` · `POST /api/items/{id}/match` | |
 | `POST /api/scan[?full=true]` → `scan_id` · `GET /api/scan` | rescan; when `scan_id` is done, `new_movies` / `new_shows` / `new_episodes` count what it added |
-| `/api/admin/*` | the control panel's API (session cookie, or the same Bearer token); `PUT /api/admin/files/{file_id}/subs?name=&lang=` with the file as body uploads a subtitle, `DELETE /api/admin/subs/{id}` removes one |
+| `/api/admin/*` | the control panel's API (session cookie, or the same Bearer token); `PUT /api/admin/files/{file_id}/subs?name=&lang=` with the file as body uploads a subtitle, `DELETE /api/admin/subs/{id}` removes one; `GET /api/admin/extras`, `PATCH /api/admin/extras/{id}` (`{title, hidden}`), `PUT /api/admin/extras/assign` (`{path, item_id}`) manage bonus content |
 
 ## Development
 

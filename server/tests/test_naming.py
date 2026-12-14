@@ -107,3 +107,42 @@ def test_sidecar_info(sub, lang, forced, sdh):
 def test_samples_and_hidden_skipped():
     assert not naming.is_video(Path("movie-sample.mkv"))
     assert naming.is_hidden("@eaDir") and naming.is_hidden("#recycle") and naming.is_hidden(".DS_Store")
+
+
+@pytest.mark.parametrize("bonus, film", [
+    ("The_Machinist", "The Machinist"), ("Spider-Man 3", "Spider-Man 3 (2007)"), ("District9", "district9"),
+    ("Apocalypse Now - Final Cut", "Apocalypse Now"), ("Apocalypse Now - UHD", "Apocalypse Now"),
+    ("The Lighthouse", "The.Lighthouse.2019"), ("Heat", "Heat.1995.UHD.BluRay.2160p.DTS-HD.MA.5.1.HEVC.REMUX-FraMeSToR"),
+    ("Investigation of a Citizen Above Suspicion", "Investigation.of.a.Citizen.Above.Suspicion"), ("1984", "1984"),
+])
+def test_bonus_folder_pairs_with_film_folder(bonus, film):
+    assert naming.folder_key(bonus) == naming.folder_key(film) != ""
+
+
+def test_bonus_folder_keys_that_must_differ():
+    assert naming.folder_key("2001 - Odissea nello Spazio") == "2001 odissea nello spazio"  # a leading year stays
+    assert naming.folder_key("Spider-Man 2 (2004)") != naming.folder_key("Spider-Man (2002)")
+    assert naming.folder_key("1. The Fellowship Of The Ring") == "the fellowship of the ring"
+    assert naming.folder_key("Disc 2") == ""
+
+
+@pytest.mark.parametrize("stem, shared, discs, title", [
+    ("title_t01", set(), [None, "1984"], None),
+    ("Heat - Disc 2_t04", {"heat disc 2"}, ["Heat - Disc 2", "Heat"], None),
+    ("C2_t04", set(), [None, "War Photographer"], None),
+    ("Apocalypse Now - Final Cut_t01", set(), [None, "Apocalypse Now - Final Cut"], None),
+    ("2001- A Space Odyssey_t00", set(), ["2001- A Space Odyssey", "2001 - Odissea nello Spazio"], None),
+    ("4. Designing Middle-Earth", set(), ["4. Designing Middle-Earth", "1. The Fellowship Of The Ring"],
+     "Designing Middle-Earth"),
+    ("10. The Road Goes Ever On...", set(), [], "The Road Goes Ever On..."),
+    ("8. Bonus (Making Of) Clip", set(), [], "Bonus (Making Of) Clip"),
+    ("The Thing-SF_Making_t02", set(), ["The Thing", "La Cosa"], "Making"),
+    ("The Thing-SEG Post_warning_1_t00", set(), ["The Thing", "La Cosa"], "Post warning 1"),
+])
+def test_extra_title_from_file_name(stem, shared, discs, title):
+    assert naming.extra_title(stem, shared, discs) == title
+
+
+def test_natural_order():
+    names = ["10. b", "2. a", "title_t10", "title_t02"]
+    assert sorted(names, key=naming.natural_key) == ["2. a", "10. b", "title_t02", "title_t10"]

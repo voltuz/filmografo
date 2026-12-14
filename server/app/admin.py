@@ -21,7 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import db, library, logbuffer, naming, scanner, store, subsources
+from . import db, extras, library, logbuffer, naming, scanner, store, subsources
 from .config import settings
 from . import i18n
 from .i18n import t
@@ -241,9 +241,10 @@ def _count_videos(path: Path, cap: int = 999) -> int:
 def _library_stats(lib: dict) -> dict:
     root = Path(lib["path"])
     prefix = str(root).rstrip("/\\") + os.sep
+    table = "extra" if lib["kind"] == "extras" else "file"
     with db.connect() as con:
-        r = con.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size),0) AS size, "
-                        "COALESCE(SUM(missing=1),0) AS missing FROM file WHERE substr(path, 1, ?) = ?",
+        r = con.execute(f"SELECT COUNT(*) AS n, COALESCE(SUM(size),0) AS size, "
+                        f"COALESCE(SUM(missing=1),0) AS missing FROM {table} WHERE substr(path, 1, ?) = ?",
                         (len(prefix), prefix)).fetchone()
     exists = root.is_dir()
     healthy = scanner._healthy(root) if exists else False
@@ -295,7 +296,9 @@ def update_library(lib_id: str, body: LibraryPatch):
     except ValueError as e:
         raise HTTPException(400, str(e))
     log.info("folder updated: %s (%s, %s)", lib["path"], lib["kind"], "on" if lib["enabled"] else "off")
-    if lib["kind"] != before["kind"]:
+    if "extras" in (lib["kind"], before["kind"]) and lib["kind"] != before["kind"]:
+        _background_scan(full=True)  # bonus content is kept apart from titles: scan everything again
+    elif lib["kind"] != before["kind"]:
         # Films became series or the other way round: match every file again.
         prefix = lib["path"].rstrip("/\\") + os.sep
         with db.connect() as con:
@@ -522,9 +525,50 @@ def cleanup_missing(item_id: int | None = None):
                                  "(SELECT 1 FROM file f WHERE f.item_id=item.id)").rowcount
         items_gone += con.execute("DELETE FROM item WHERE type='show' AND NOT EXISTS "
                                   "(SELECT 1 FROM item e WHERE e.parent_id=item.id)").rowcount
+        if item_id is None:  # bonus content gone from the NAS too, and folders left empty
+            files += con.execute("DELETE FROM extra WHERE missing=1").rowcount
+            con.execute("DELETE FROM extra_group WHERE NOT EXISTS (SELECT 1 FROM extra e WHERE e.group_path=path)")
     subsources.sweep_orphans()  # their downloaded / uploaded subtitles
     log.info("cleanup: %d missing files and %d titles removed", files, items_gone)
     return {"files": files, "items": items_gone}
+
+
+# ---------------------------------------------------------------- bonus content
+@router.get("/extras", dependencies=[admin])
+def extras_list(item_id: int | None = None, unassigned: bool = False):
+    """Folders of bonus content with their film and every clip (hidden ones too)."""
+    roots = store.roots("extras", enabled_only=False)
+    with db.connect() as con:
+        return {"groups": extras.groups(con, roots, item_id, unassigned), "folders": len(roots)}
+
+
+class ExtraPatch(BaseModel):
+    title: str | None = None  # "" = back to the automatic title
+    hidden: bool | None = None
+
+
+@router.patch("/extras/{extra_id}", dependencies=[admin])
+def extra_update(extra_id: int, body: ExtraPatch):
+    with db.connect() as con:
+        if not extras.update_clip(con, extra_id, body.title, body.hidden):
+            raise HTTPException(404, t("non trovato"))
+        c = extras.get(con, extra_id)
+    return {"id": extra_id, "display_title": c["display_title"] if c else None}
+
+
+class ExtraAssignIn(BaseModel):
+    path: str
+    item_id: int | None = None  # None = automatic
+
+
+@router.put("/extras/assign", dependencies=[admin])
+def extra_assign(body: ExtraAssignIn):
+    try:
+        item_id = extras.assign(body.path, body.item_id, store.roots("extras", enabled_only=False))
+    except KeyError:
+        raise HTTPException(404, t("non trovato"))
+    log.info("extras folder %s -> %s", body.path, f"item {item_id}" if item_id else "no film")
+    return {"item_id": item_id}
 
 
 # ---------------------------------------------------------------- subtitles

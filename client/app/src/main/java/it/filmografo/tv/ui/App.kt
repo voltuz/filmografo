@@ -89,7 +89,16 @@ class Nav(private val nav: NavHostController, private val context: android.conte
     fun collection(id: String) = nav.navigate("collection/${android.net.Uri.encode(id)}")
     fun list(id: Long) = nav.navigate("list/$id")
     fun person(id: Long?, name: String) = nav.navigate("person/${id ?: 0}/${android.net.Uri.encode(name)}")
+    fun extras(itemId: Long) = nav.navigate("extras/$itemId")
     fun back() = nav.popBackStack()
+
+    /** Play a bonus clip (resuming it unless [fromStart]). */
+    fun playExtra(extraId: Long, fromStart: Boolean = false) {
+        context.startActivity(Intent(context, PlayerActivity::class.java).apply {
+            putExtra(PlayerActivity.EXTRA_BONUS, extraId)
+            putExtra(PlayerActivity.EXTRA_FROM_START, fromStart)
+        })
+    }
 
     /** Start playback straight away (resume point, preferred version). */
     fun play(itemId: Long, fileId: Long? = null, fromStart: Boolean = false) {
@@ -164,6 +173,7 @@ private fun AppContent() {
             composable("list/{id}") { ListScreen(nav, it.arguments?.getString("id")?.toLongOrNull() ?: 1L) }
             composable("item/{id}") { DetailScreen(nav, it.arguments?.getString("id")!!.toLong()) }
             composable("show/{id}") { ShowScreen(nav, it.arguments?.getString("id")!!.toLong()) }
+            composable("extras/{id}") { ExtrasScreen(nav, it.arguments?.getString("id")!!.toLong()) }
             composable("person/{id}/{name}") {
                 PersonScreen(nav, it.arguments?.getString("id")?.toLongOrNull()?.takeIf { id -> id > 0 },
                     it.arguments?.getString("name").orEmpty())

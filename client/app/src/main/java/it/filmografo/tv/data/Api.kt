@@ -163,6 +163,12 @@ class Api(private val prefs: Prefs) {
     suspend fun progress(itemId: Long, body: ProgressBody): ProgressResult =
         json.decodeFromString(call("PUT", "/api/progress/$itemId", jsonBody(json.encodeToString(ProgressBody.serializer(), body))))
 
+    suspend fun extras(itemId: Long): Extras = get("/api/items/$itemId/extras")
+    /** A bonus clip, as a [Detail] of type "extra" with its one file. */
+    suspend fun extra(id: Long): Detail = get("/api/extras/$id")
+    suspend fun extraProgress(id: Long, body: ProgressBody): ProgressResult =
+        json.decodeFromString(call("PUT", "/api/extras/$id/progress", jsonBody(json.encodeToString(ProgressBody.serializer(), body))))
+
     suspend fun setWatched(itemId: Long, watched: Boolean, season: Int? = null) {
         call("POST", "/api/watched/$itemId", jsonBody(json.encodeToString(WatchedBody.serializer(), WatchedBody(watched, season))))
     }

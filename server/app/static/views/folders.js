@@ -2,7 +2,7 @@
 import { api, h, clear, card, pageHead, btn, actionBtn, icon, modal, confirmDialog, toast, toastError, size, plural, t }
   from "../ui.js";
 
-const KINDS = ["movies", "shows"];
+const KINDS = ["movies", "shows", "extras"];
 const kindLabel = (k) => t(`kind.${k}`);
 
 export function render(main) {

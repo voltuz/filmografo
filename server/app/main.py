@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import admin, db, i18n, library, logbuffer, scanner, speedtest, store, subsources
+from . import admin, db, extras, i18n, library, logbuffer, scanner, speedtest, store, subsources
 from .auth import api
 from .i18n import t
 from .config import settings
@@ -88,6 +88,26 @@ def item(item_id: int):
     return d
 
 
+@app.get("/api/items/{item_id}/extras", dependencies=[api])
+def item_extras(item_id: int):
+    """A film's bonus content, in sections (one per folder of the extras library)."""
+    with db.connect() as con:
+        d = extras.for_item(con, item_id)
+    if d is None:
+        raise HTTPException(404, t("non trovato"))
+    return d
+
+
+@app.get("/api/extras/{extra_id}", dependencies=[api])
+def extra(extra_id: int):
+    """One bonus clip, shaped like a title's detail (type "extra") so the player handles it the same way."""
+    with db.connect() as con:
+        d = extras.detail(con, extra_id)
+    if d is None:
+        raise HTTPException(404, t("non trovato"))
+    return d
+
+
 @app.get("/api/shows/{show_id}/seasons/{season}", dependencies=[api])
 def season(show_id: int, season: int):
     with db.connect() as con:
@@ -130,6 +150,17 @@ def stream(file_id: int, request: Request):
     """Original bytes, with HTTP Range support. No decoding, no remuxing, no transcoding."""
     with db.connect() as con:
         r = con.execute("SELECT path FROM file WHERE id=? AND missing=0", (file_id,)).fetchone()
+    if not r or not Path(r["path"]).is_file():
+        raise HTTPException(404, t("file non trovato"))
+    path = Path(r["path"])
+    return range_response(request, path, MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+@app.api_route("/api/extras/{extra_id}/stream", methods=["GET", "HEAD"], dependencies=[api])
+def extra_stream(extra_id: int, request: Request):
+    """A bonus clip's original bytes, exactly like /api/stream."""
+    with db.connect() as con:
+        r = con.execute("SELECT path FROM extra WHERE id=? AND missing=0", (extra_id,)).fetchone()
     if not r or not Path(r["path"]).is_file():
         raise HTTPException(404, t("file non trovato"))
     path = Path(r["path"])
@@ -234,6 +265,15 @@ def progress(item_id: int, body: ProgressIn):
             raise HTTPException(404, t("non trovato"))
         return library.save_progress(con, item_id, max(0, body.position_ms), max(0, body.duration_ms),
                                      body.file_id, body.audio, body.sub)
+
+
+@app.put("/api/extras/{extra_id}/progress", dependencies=[api])
+def extra_progress(extra_id: int, body: ProgressIn):
+    with db.connect() as con:
+        r = extras.save_progress(con, extra_id, max(0, body.position_ms), max(0, body.duration_ms), body.audio, body.sub)
+    if r is None:
+        raise HTTPException(404, t("non trovato"))
+    return r
 
 
 class WatchedIn(BaseModel):

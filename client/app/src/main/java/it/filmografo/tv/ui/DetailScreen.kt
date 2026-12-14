@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
@@ -77,6 +78,9 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     // The cast or crew circle a person page was opened from, so Back lands on it again (NONE: on Play).
     var personKey by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(FocusMemory.NONE) }
     val personFocus = remember { FocusRequester() }
+    // Back from the bonus content list lands on its button again.
+    var fromExtras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val extrasFocus = remember { FocusRequester() }
     var fileIndex by remember(d.id) {
         mutableIntStateOf(d.files.indexOfFirst { it.id == d.resume?.fileId }.coerceAtLeast(0))
     }
@@ -122,7 +126,7 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                 // Coming back up to the buttons (from the cast, say) shows the whole top of the page again.
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
                     .onFocusChanged {
-                        if (it.hasFocus) personKey = FocusMemory.NONE
+                        if (it.hasFocus) { personKey = FocusMemory.NONE; fromExtras = false }
                         if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
                             scope.launch { listState.animateScrollToItem(0) }
                     }) {
@@ -149,6 +153,11 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                     }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
                     if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
                 }
+                // On a line of its own: the row above can already fill the screen (resume time, version, watchlist).
+                if (d.extrasCount > 0) {
+                    PillButton(Lang.s.extrasButton(d.extrasCount), { fromExtras = true; nav.extras(d.id) },
+                        Modifier.padding(top = 12.dp).focusRequester(extrasFocus), Icons.Outlined.VideoLibrary)
+                }
             }
             if (file != null) item { TechInfo(file) }
             if (d.collection != null) item {
@@ -157,18 +166,19 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
             val crew = crewChips(d)
             if (crew.isNotEmpty()) item {
                 PeopleRow(if (d.type == "show") Lang.s.roleCreator else Lang.s.crew, crew, nav, 1, personKey, personFocus,
-                    onOpen = { personKey = it })
+                    onOpen = { personKey = it; fromExtras = false })
             }
             val cast = castChips(d)
             if (cast.isNotEmpty()) item {
-                PeopleRow("Cast", cast, nav, 2, personKey, personFocus, onOpen = { personKey = it })
+                PeopleRow("Cast", cast, nav, 2, personKey, personFocus, onOpen = { personKey = it; fromExtras = false })
             }
         }
     }
     if (pickVersion) {
         VersionDialog(d.files, fileIndex, onPick = { fileIndex = it; pickVersion = false }, onDismiss = { pickVersion = false })
     }
-    if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, d.id, fallback = playFocus)
+    if (fromExtras && d.extrasCount > 0) RequestFocusOnce(extrasFocus, d.id, fallback = playFocus)
+    else if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, d.id, fallback = playFocus)
     else RequestFocusOnce(playFocus, d.id)
 }
 

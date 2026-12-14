@@ -5,6 +5,7 @@ import * as overview from "./views/overview.js";
 import * as folders from "./views/folders.js";
 import * as scans from "./views/scans.js";
 import * as library from "./views/library.js";
+import * as extras from "./views/extras.js";
 import * as lists from "./views/lists.js";
 import * as network from "./views/network.js";
 import * as settings from "./views/settings.js";
@@ -16,6 +17,7 @@ const ROUTES = [
   { path: "cartelle", key: "nav.folders", icon: "folder", view: folders },
   { path: "scansioni", key: "nav.scans", icon: "scan", view: scans },
   { path: "libreria", key: "nav.library", icon: "movie", view: library },
+  { path: "extra", key: "nav.extras", icon: "play", view: extras },
   { path: "liste", key: "nav.lists", icon: "list", view: lists },
   { path: "connessione", key: "nav.network", icon: "speed", view: network },
   { path: "impostazioni", key: "nav.settings", icon: "settings", view: settings },

@@ -220,6 +220,39 @@ data class Detail(
     @SerialName("next_up") val nextUp: Card? = null,
     @SerialName("episode_count") val episodeCount: Int? = null,
     @SerialName("watched_count") val watchedCount: Int? = null,
+    // film: how many bonus clips it has (button on its page)
+    @SerialName("extras_count") val extrasCount: Int = 0,
+    // bonus clip (type "extra", GET /api/extras/{id}): the film it belongs to
+    @SerialName("parent_id") val parentId: Long? = null,
+) {
+    val isExtra get() = type == "extra"
+}
+
+/** One bonus clip in a film's list (GET /api/items/{id}/extras). */
+@Serializable
+data class ExtraCard(
+    val id: Long,
+    val title: String,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    val quality: String? = null,
+    val badges: List<String> = emptyList(),
+    val progress: Float = 0f,
+    @SerialName("position_ms") val positionMs: Long = 0,
+    val watched: Boolean = false,
+)
+
+/** A folder of a film's bonus content; [title] is null when the film has only one. */
+@Serializable
+data class ExtraSection(val title: String? = null, val items: List<ExtraCard> = emptyList())
+
+@Serializable
+data class Extras(
+    @SerialName("item_id") val itemId: Long,
+    val title: String,
+    val year: Int? = null,
+    val backdrop: String? = null,
+    val poster: String? = null,
+    val sections: List<ExtraSection> = emptyList(),
 )
 
 @Serializable

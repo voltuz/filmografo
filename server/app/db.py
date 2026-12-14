@@ -108,6 +108,38 @@ CREATE TABLE IF NOT EXISTS speedtest(
     report  TEXT NOT NULL
 );
 
+-- Bonus content (server 1.5.0). A group is a folder of extras that belongs to one film as a whole.
+CREATE TABLE IF NOT EXISTS extra_group(
+    path       TEXT PRIMARY KEY,
+    item_id    INTEGER REFERENCES item(id) ON DELETE SET NULL,
+    tmdb_id    INTEGER,                    -- a manual choice survives the film's item being rebuilt
+    manual     INTEGER NOT NULL DEFAULT 0, -- chosen in the control panel: never matched again automatically
+    matched_at REAL                        -- last TMDB search for it
+);
+CREATE TABLE IF NOT EXISTS extra(
+    id          INTEGER PRIMARY KEY,
+    group_path  TEXT NOT NULL,
+    path        TEXT NOT NULL UNIQUE,
+    section     TEXT NOT NULL DEFAULT '', -- subfolder inside the group ('' = the group folder itself)
+    size        INTEGER NOT NULL,
+    mtime       REAL NOT NULL,
+    info        TEXT,
+    added_at    REAL NOT NULL,
+    missing     INTEGER NOT NULL DEFAULT 0,
+    auto_title  TEXT,                     -- from the file name; NULL = the name says nothing ("Extra 3")
+    title       TEXT,                     -- set in the control panel
+    hidden      INTEGER NOT NULL DEFAULT 0,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    watched     INTEGER NOT NULL DEFAULT 0,
+    watched_at  REAL,
+    updated_at  REAL,
+    audio       TEXT,
+    sub         TEXT
+);
+CREATE INDEX IF NOT EXISTS extra_group_path ON extra(group_path);
+CREATE INDEX IF NOT EXISTS extra_group_item ON extra_group(item_id);
+
 CREATE TABLE IF NOT EXISTS scan_log(
     id           INTEGER PRIMARY KEY,
     started_at   REAL NOT NULL,

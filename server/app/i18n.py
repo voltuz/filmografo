@@ -147,6 +147,7 @@ EN: dict[str, str] = {
     "Fotografia": "Cinematography",
     "Ideazione": "Created by",
     "Interpretazioni": "Acting",
+    "Extra {n}": "Extra {n}",
     # ---- speed test
     "nessun file abbastanza grande": "no file large enough",
     "Abbastanza veloce per tutta la libreria": "Fast enough for the whole library",

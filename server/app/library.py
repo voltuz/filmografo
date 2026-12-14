@@ -360,6 +360,10 @@ def detail(con, item_id: int) -> dict | None:
                     "audio": p["audio"], "sub": p["sub"]} if p else None)
     if r["type"] in ("movie", "episode"):
         d["files"] = files_for(con, item_id)
+    if r["type"] == "movie":  # bonus content (extras.py); the TV shows a button when there is some
+        d["extras_count"] = con.execute(
+            "SELECT COUNT(*) FROM extra e JOIN extra_group g ON g.path=e.group_path "
+            "WHERE g.item_id=? AND e.missing=0 AND e.hidden=0", (item_id,)).fetchone()[0]
     if r["type"] == "episode":
         d["next"] = next_episode(con, item_id)
     if r["type"] == "show":

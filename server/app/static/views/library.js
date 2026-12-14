@@ -120,6 +120,8 @@ function draw(el, d, reload) {
           d.directors?.length ? [h("dt", {}, d.type === "movie" ? t("library.directedBy") : t("library.createdBy")), h("dd", {}, d.directors.join(", "))] : null,
           d.collection ? [h("dt", {}, t("library.collection")), h("dd", {}, d.collection)] : null,
           d.lists.length ? [h("dt", {}, t("nav.lists")), h("dd", {}, d.lists.map((l) => l.name).join(", "))] : null,
+          d.extras_count ? [h("dt", {}, t("extras.forFilm")),
+            h("dd", {}, h("a", { href: `#/extra?item=${d.id}` }, t("extras.openForFilm", { n: plural(d.extras_count, "count.extra") })))] : null,
           [h("dt", {}, t("library.added")), h("dd", {}, dateTime(d.added_at))],
           tmdbUrl ? [h("dt", {}, "TMDB"), h("dd", {}, h("a", { href: tmdbUrl, target: "_blank", rel: "noopener" }, t("library.openTmdb")))] : null),
         h("div", { class: "row" },

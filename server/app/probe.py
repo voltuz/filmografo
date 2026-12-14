@@ -2,19 +2,33 @@
 from __future__ import annotations
 
 import json
+import logging
+import struct
 import subprocess
 from fractions import Fraction
 from pathlib import Path
 
 from .config import settings
 
+log = logging.getLogger("filmografo.probe")
+
 
 def run_ffprobe(path: Path) -> dict:
-    out = subprocess.run(
-        [settings.ffprobe, "-v", "error", "-print_format", "json",
-         "-show_format", "-show_streams", "-show_chapters", str(path)],
-        capture_output=True, check=True, timeout=120,
-    )
+    try:
+        out = subprocess.run(
+            [settings.ffprobe, "-v", "error", "-print_format", "json",
+             "-show_format", "-show_streams", "-show_chapters", str(path)],
+            capture_output=True, check=True, timeout=120,
+        )
+    except subprocess.CalledProcessError as e:
+        # ffprobe 7.1 gives up on a whole file when it can't open one stream's decoder (DVD subtitles with
+        # "size: 0x0", common in DVD rips). The Matroska headers still say what the file holds.
+        data = read_matroska(path) if path.suffix.lower() in (".mkv", ".mka", ".webm") else None
+        if data is None:
+            raise
+        err = (e.stderr or b"").decode(errors="replace").strip().splitlines()
+        log.warning("ffprobe failed on %s (%s): read its Matroska headers instead", path.name, err[-1] if err else e)
+        return data
     data = json.loads(out.stdout)
     video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
@@ -238,3 +252,132 @@ def _audio_rank(a: dict) -> tuple:
     codec = a.get("codec") or ""
     lossless = codec in ("truehd", "flac", "alac") or codec.startswith("pcm_") or a.get("dts") in ("DTS-HD MA", "DTS:X")
     return (bool(a.get("atmos")) or a.get("dts") == "DTS:X", lossless, a.get("channels") or 0)
+
+
+# ---------------------------------------------------------------- Matroska headers (fallback)
+_MKV_CODECS = {
+    "V_MPEGH/ISO/HEVC": "hevc", "V_MPEG4/ISO/AVC": "h264", "V_MPEG2": "mpeg2video", "V_MPEG1": "mpeg1video",
+    "V_AV1": "av1", "V_VP9": "vp9", "V_VP8": "vp8", "V_MS/VFW/FOURCC": "vc1",
+    "A_AAC": "aac", "A_AC3": "ac3", "A_EAC3": "eac3", "A_DTS": "dts", "A_TRUEHD": "truehd", "A_FLAC": "flac", "A_OPUS": "opus",
+    "A_VORBIS": "vorbis", "A_MPEG/L3": "mp3", "A_MPEG/L2": "mp2", "A_PCM/INT/LIT": "pcm_s16le",
+    "S_VOBSUB": "dvd_subtitle", "S_HDMV/PGS": "hdmv_pgs_subtitle", "S_TEXT/UTF8": "subrip", "S_TEXT/ASS": "ass",
+    "S_TEXT/SSA": "ssa", "S_TEXT/WEBVTT": "webvtt",
+}
+_SEGMENT, _INFO, _TRACKS, _CLUSTER, _TRACK = 0x18538067, 0x1549A966, 0x1654AE6B, 0x1F43B675, 0xAE
+
+
+def _vint(buf: bytes, pos: int, marker: bool) -> tuple[int, int]:
+    first = buf[pos]
+    if first == 0:
+        raise ValueError("bad EBML number")
+    n = 9 - first.bit_length()
+    value = first if marker else first & ((1 << (8 - n)) - 1)
+    for b in buf[pos + 1:pos + n]:
+        value = (value << 8) | b
+    return value, n
+
+
+def _elements(buf: bytes, start: int, end: int):
+    """(id, data start, data end) of the EBML elements in buf[start:end]. An element of unknown size (a live
+    Segment) runs to `end`, and its children are what follows."""
+    pos = start
+    while pos < end - 2:
+        eid, n = _vint(buf, pos, True)
+        size, m = _vint(buf, pos + n, False)
+        pos += n + m
+        if size == (1 << (7 * m)) - 1:
+            yield eid, pos, end
+            return
+        yield eid, pos, pos + size
+        pos += size
+
+
+def _uint(b: bytes) -> int:
+    return int.from_bytes(b, "big")
+
+
+def _text(b: bytes) -> str:
+    return b.rstrip(b"\0").decode("utf-8", errors="replace")
+
+
+def _track(buf: bytes, start: int, end: int) -> dict | None:
+    kinds = {1: "video", 2: "audio", 0x11: "subtitle"}
+    t: dict = {"tags": {}, "disposition": {"default": 1, "forced": 0}}
+    kind, lang, bcp47 = None, "eng", None  # Matroska's default language is English
+    for eid, s, e in _elements(buf, start, end):
+        b = buf[s:e]
+        if eid == 0xD7:
+            t["index"] = _uint(b) - 1
+        elif eid == 0x83:
+            kind = kinds.get(_uint(b))
+        elif eid == 0x86:
+            cid = _text(b)
+            t["codec_name"] = next((v for k, v in _MKV_CODECS.items() if cid.startswith(k)), cid.lower())
+        elif eid == 0x22B59C:
+            lang = _text(b)
+        elif eid == 0x22B59D:  # BCP 47 ('it', 'en-US'): used when the old 3-letter code is missing
+            bcp47 = _text(b).split("-")[0]
+        elif eid == 0x23E383 and _uint(b):  # DefaultDuration: nanoseconds per frame
+            t["r_frame_rate"] = f"1000000000/{_uint(b)}"
+        elif eid == 0x536E:
+            t["tags"]["title"] = _text(b)
+        elif eid == 0x88:
+            t["disposition"]["default"] = _uint(b)
+        elif eid == 0x55AA:
+            t["disposition"]["forced"] = _uint(b)
+        elif eid == 0xE0:
+            for vid, vs, ve in _elements(buf, s, e):
+                if vid in (0xB0, 0xBA):
+                    t["width" if vid == 0xB0 else "height"] = _uint(buf[vs:ve])
+                elif vid == 0x55B0:  # Colour
+                    for cid, cs, ce in _elements(buf, vs, ve):
+                        if cid == 0x55B2:
+                            t["bits_per_raw_sample"] = _uint(buf[cs:ce])
+                        elif cid == 0x55BA:
+                            t["color_transfer"] = {16: "smpte2084", 18: "arib-std-b67"}.get(_uint(buf[cs:ce]))
+        elif eid == 0xE1:
+            for aid, a_s, a_e in _elements(buf, s, e):
+                if aid == 0x9F:
+                    t["channels"] = _uint(buf[a_s:a_e])
+    if kind is None:
+        return None
+    t["codec_type"] = kind
+    t["tags"]["language"] = bcp47 if bcp47 and lang in ("und", "") else lang
+    return t
+
+
+def read_matroska(path: Path, limit: int = 8 << 20) -> dict | None:
+    """What ffprobe would say about a Matroska file, from its headers alone (duration, title, tracks):
+    the same JSON shape, so summarize() handles it. None if the headers can't be read."""
+    try:
+        with open(path, "rb") as f:
+            buf = f.read(limit)
+        segment = next(((s, e) for eid, s, e in _elements(buf, 0, len(buf)) if eid == _SEGMENT), None)
+        if segment is None:
+            return None
+        scale, duration, title, streams = 1_000_000, None, None, []
+        for eid, s, e in _elements(buf, segment[0], min(segment[1], len(buf))):
+            if eid == _CLUSTER:
+                break  # the headers come before the first cluster
+            if e > len(buf):
+                continue
+            if eid == _INFO:
+                for cid, cs, ce in _elements(buf, s, e):
+                    if cid == 0x2AD7B1:
+                        scale = _uint(buf[cs:ce])
+                    elif cid == 0x4489:
+                        duration = struct.unpack(">f" if ce - cs == 4 else ">d", buf[cs:ce])[0]
+                    elif cid == 0x7BA9:
+                        title = _text(buf[cs:ce])
+            elif eid == _TRACKS:
+                streams = [t for cid, cs, ce in _elements(buf, s, e) if cid == _TRACK
+                           for t in [_track(buf, cs, ce)] if t]
+    except (OSError, ValueError, IndexError, struct.error):
+        return None
+    if duration is None and not streams:
+        return None
+    streams.sort(key=lambda t: t.get("index", 0))
+    fmt = {"format_name": "matroska,webm", "tags": {"title": title} if title else {}}
+    if duration is not None:
+        fmt["duration"] = str(duration * scale / 1e9)
+    return {"format": fmt, "streams": streams, "chapters": []}

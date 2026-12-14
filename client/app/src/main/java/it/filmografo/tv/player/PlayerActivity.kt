@@ -65,6 +65,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         const val EXTRA_ITEM = "item"
         const val EXTRA_FILE = "file"
         const val EXTRA_FROM_START = "from_start"
+        /** A bonus clip's id (GET /api/extras/{id}), instead of [EXTRA_ITEM]. */
+        const val EXTRA_BONUS = "bonus"
         private const val UP_NEXT_SECONDS = 15
         private const val AUTO = "auto"
         private const val CONTROLS_TIMEOUT_MS = 5000L
@@ -145,7 +147,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         buildPlayer()
         val itemId = intent.getLongExtra(EXTRA_ITEM, -1)
         val fileId = intent.getLongExtra(EXTRA_FILE, -1).takeIf { it > 0 }
-        lifecycleScope.launch { start(itemId, fileId, intent.getBooleanExtra(EXTRA_FROM_START, false)) }
+        val bonusId = intent.getLongExtra(EXTRA_BONUS, -1).takeIf { it > 0 }
+        lifecycleScope.launch { start(itemId, fileId, intent.getBooleanExtra(EXTRA_FROM_START, false), bonusId) }
     }
 
     private fun buildPlayer() {
@@ -174,9 +177,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     // ---------------------------------------------------------------- loading
-    private suspend fun start(itemId: Long, fileId: Long?, fromStart: Boolean) {
+    private suspend fun start(itemId: Long, fileId: Long?, fromStart: Boolean, bonusId: Long? = null) {
         ui.loading = true; ui.error = null; ui.upNext = null; ui.controls = false
-        val d = try { Graph.api.item(itemId) } catch (e: Exception) {
+        val d = try { if (bonusId != null) Graph.api.extra(bonusId) else Graph.api.item(itemId) } catch (e: Exception) {
             ui.error = Lang.s.cantLoadTitle(e.message); delay(4000); finish(); return
         }
         val f = d.files.firstOrNull { it.id == fileId } ?: d.files.firstOrNull { it.id == d.resume?.fileId } ?: d.files.firstOrNull()
@@ -185,6 +188,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (d.type == "episode") {
             ui.title = d.showTitle ?: d.title
             ui.subtitle = "S%02dE%02d · %s".format(d.season ?: 0, d.episode ?: 0, d.title)
+        } else if (d.isExtra) {
+            ui.title = d.showTitle ?: d.title
+            ui.subtitle = if (d.showTitle != null) "${Lang.s.extras} · ${d.title}" else Lang.s.extras
         } else {
             ui.title = d.title
             ui.subtitle = listOfNotNull(d.year?.toString(), file?.edition, it.filmografo.tv.ui.formatRuntime(d.runtimeMin)).joinToString(" · ")
@@ -200,7 +206,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         upNextAtMs = computeUpNextAt(d, f)
         stats.reset(f.info)
         ui.syncing = false
-        setSubDelay(Graph.prefs.subDelayMs(f.id), save = false)
+        setSubDelay(Graph.prefs.subDelayMs(delayKey(d, f)), save = false)
 
         if (Graph.prefs.matchFrameRate && DisplayModes.switchTo(this, f.info.video?.fps)) {
             delay(1500) // let the TV and the receiver re-lock before audio starts
@@ -330,7 +336,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (dur <= 0) return
         val (audio, sub) = currentPrefs()
         val body = ProgressBody(pos, dur, f.id, audio, sub)
-        val job = reportScope.launch { runCatching { Graph.api.progress(d.id, body) } }
+        val job = reportScope.launch {
+            runCatching { if (d.isExtra) Graph.api.extraProgress(d.id, body) else Graph.api.progress(d.id, body) }
+        }
         if (final) PlaybackSync.track(job)
     }
 
@@ -477,12 +485,15 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         }
     }
 
+    /** The subtitle delay is kept per file; bonus clips have ids of their own, stored negated so they can't clash. */
+    private fun delayKey(d: Detail?, f: MediaFile) = if (d?.isExtra == true) -f.id else f.id
+
     private fun setSubDelay(ms: Long, save: Boolean = true) {
         val v = ms.coerceIn(-MAX_SUB_DELAY_MS, MAX_SUB_DELAY_MS)
         subtitleDelay.us = v * 1000
         ui.subDelayMs = v
         stats.subDelayMs = v
-        if (save) file?.let { Graph.prefs.setSubDelayMs(it.id, v) }
+        if (save) file?.let { Graph.prefs.setSubDelayMs(delayKey(detail, it), v) }
     }
 
     private fun openSync() {
@@ -649,7 +660,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 ui.options = trackOptions(kind)
             }
         }
-        if (type == C.TRACK_TYPE_TEXT && file != null) {
+        // Online search works on library files only (a bonus clip has no title or hash the sites know).
+        if (type == C.TRACK_TYPE_TEXT && file != null && detail?.isExtra != true) {
             out += TrackOption(Lang.s.searchOnline, Lang.s.searchOnlineDetail, false) { searchOnline() }
         }
         return out

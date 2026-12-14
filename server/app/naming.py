@@ -173,6 +173,70 @@ def parse_episode(file: Path, show_folder: Path | None = None) -> Parsed | None:
     return Parsed(title=_clean_title(title), year=_first(g.get("year")), season=int(season), episode=int(episode))
 
 
+# ---------------------------------------------------------------- bonus content
+_SORT_PREFIX = re.compile(r"^\s*\d{1,3}\s*[.)]\s+")  # "4. Designing Middle-Earth", "1. The Two Towers"
+_MKV_TITLE = re.compile(r"(?i)[\s_-]*t\d{2,3}$")  # MakeMKV's "_t04" at the end of every ripped title
+_DISC_WORDS = re.compile(r"(?i)\b(uhd|4k|hdr|blu[\s-]?ray|bd\d?|dvd|disc\s*\d*|disco\s*\d*|extras?|bonus)\b")
+_AUTHORING = re.compile(r"^(?:SF|SEG|TMPL)[\s_-]+")  # disc authoring prefixes: 'SF Making' -> 'Making'
+_TRAILING_YEAR = re.compile(r"(?<=\S)\s+(?:19|20)\d{2}\b.*$")
+
+
+def strip_number(name: str) -> str:
+    """'4. Designing Middle-Earth' -> 'Designing Middle-Earth' (a sort prefix, not part of the name)."""
+    return _SORT_PREFIX.sub("", name)
+
+
+def folder_key(name: str) -> str:
+    """Comparison form of a folder name, for pairing a bonus folder with a film folder:
+    'The_Machinist' == 'The Machinist', 'Spider-Man 3' == 'Spider-Man 3 (2007)',
+    'Apocalypse Now - Final Cut' == 'Apocalypse Now - UHD' == 'Apocalypse Now', 'The.Lighthouse.2019' == 'The Lighthouse'."""
+    s = re.sub(r"[._]+", " ", strip_number(name))
+    s = _DISC_WORDS.sub(" ", _EDITION_WORDS.sub(" ", s))
+    return _TRAILING_YEAR.sub("", normalize(s)).strip()
+
+
+def extra_base(stem: str) -> str:
+    """A bonus file name without its sort number and MakeMKV suffix: '8. StoryBoard' -> 'StoryBoard',
+    'The Thing-SF_Making_t02' -> 'The Thing-SF Making', 'title_t01' -> 'title'."""
+    s = _MKV_TITLE.sub("", strip_number(stem))
+    return re.sub(r"\s+", " ", s.replace("_", " ")).strip(" -")
+
+
+def extra_title(stem: str, shared: set[str], disc_names: list[str | None]) -> str | None:
+    """The title a bonus file's name gives, or None when the name says nothing.
+
+    `shared`: normalized bases used by two or more files of the same folder (a disc name like 'Heat - Disc 2').
+    `disc_names`: the MKV title tag and the folder names, which MakeMKV copies into every file name."""
+    base = extra_base(stem)
+    key = normalize(base)
+    discs = [normalize(d) for d in disc_names if d]
+    if not key or key == "title" or key in shared or key in discs:
+        return None
+    for d in sorted(discs, key=len, reverse=True):  # 'The Thing-SF Making' with the disc 'The Thing' -> 'SF Making'
+        if d and key.startswith(d + " "):
+            n = _prefix_len(base, d)
+            if n:
+                base = base[n:].lstrip(" -:.")
+            break
+    base = _AUTHORING.sub("", base)
+    if not re.search(r"[^\W\d_]{3,}", base):  # 'C2', 'T01': no real word in it
+        return None
+    return base
+
+
+def _prefix_len(text: str, norm_prefix: str) -> int:
+    """How many characters of `text` make up `norm_prefix` once normalized."""
+    for i in range(len(text) + 1):
+        if normalize(text[:i]) == norm_prefix and (i == len(text) or not text[i].isalnum()):
+            return i
+    return 0
+
+
+def natural_key(text: str) -> list:
+    """'2. x' before '10. x', 'title_t02' before 'title_t10'."""
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", text)]
+
+
 _ARTICLES = ("the ", "a ", "an ", "il ", "lo ", "la ", "i ", "gli ", "le ", "l'", "un ", "una ", "uno ")
 
 

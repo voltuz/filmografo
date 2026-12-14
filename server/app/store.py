@@ -16,7 +16,7 @@ from . import db
 from .i18n import t
 from .config import settings
 
-KINDS = ("movies", "shows")
+KINDS = ("movies", "shows", "extras")  # extras: bonus content, attached to the films (see extras.py)
 # Before the control panel, the library folders were mounted at these fixed paths.
 LEGACY_ROOTS = {"movies": "/media/movies", "shows": "/media/tv"}
 SESSION_DAYS = 30
