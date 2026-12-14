@@ -114,8 +114,10 @@ Screenshots in English; Italian is the default and one setting away (see [Langua
 | Format | What the receiver gets |
 |---|---|
 | TrueHD / Atmos, DD+ / Atmos, Dolby Digital, DTS | the original bitstream (passthrough) |
-| DTS-HD MA, DTS:X | **multichannel PCM, decoded on the Shield.** The Shield's audio driver rejects DTS-HD through Android's AudioTrack API. DTS-HD MA is lossless, so the PCM is bit-identical; DTS:X plays as 7.1 without height objects |
+| DTS-HD MA, DTS:X | **multichannel PCM, decoded on the Shield.** The Shield's audio driver rejects DTS-HD through Android's AudioTrack API. The PCM currently leaves the Shield as 16-bit, so 24-bit DTS-HD MA loses its lowest 8 bits; DTS:X plays as 7.1 without height objects |
 | FLAC, LPCM, AAC, Opus | multichannel PCM (normal Android decoding) |
+
+**Turn off Dolby audio processing** on the Shield (Settings → Device Preferences → Display & Sound → Advanced sound settings). With it on, the Shield routes the app's decoded PCM through its Dolby mixer and sends Dolby Digital Plus to HDMI instead (measured with a DTS-HD MA film: 5.1 PCM in, E-AC3 out). With it off, the same film leaves the Shield as 6-channel PCM.
 
 ## Requirements
 
