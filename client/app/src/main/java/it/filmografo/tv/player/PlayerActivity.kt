@@ -3,6 +3,7 @@ package it.filmografo.tv.player
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -73,6 +74,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         /** The timeline alone (brought up by Left/Right on the bare film) goes away this long after playback resumes. */
         private const val TIMELINE_TIMEOUT_MS = 1500L
         private const val MAX_SUB_DELAY_MS = 60_000L
+        private const val MAX_AUDIO_DELAY_MS = 2_000L
         private const val SYNC_REPEAT_MS = 125L
         /** Holding a skip key: the playhead steps at this pace, not at the remote's raw repeat rate. */
         private const val SCRUB_REPEAT_MS = 125L
@@ -101,6 +103,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     private var loopJob: Job? = null
     private val stats = StatsCollector()
     private val subtitleDelay = SubtitleDelay()
+    private val audioDelay = AudioDelay()
     private var lastSyncRepeat = 0L
     /** While a skip key is held: where the playhead is drawn. The film seeks there when the key is released. */
     private var scrubTarget: Long? = null
@@ -160,7 +163,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             .setTargetBufferBytes(192 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        player = ExoPlayer.Builder(this, FilmografoRenderersFactory(this, Graph.prefs.dvProfile7, subtitleDelay))
+        player = ExoPlayer.Builder(this, FilmografoRenderersFactory(this, Graph.prefs.dvProfile7, subtitleDelay, audioDelay))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setTrackSelector(DefaultTrackSelector(this))
             .setLoadControl(loadControl)
@@ -207,6 +210,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         stats.reset(f.info)
         ui.syncing = false
         setSubDelay(Graph.prefs.subDelayMs(delayKey(d, f)), save = false)
+        setAudioDelay(Graph.prefs.audioDelayMs(delayKey(d, f)), save = false)
 
         if (Graph.prefs.matchFrameRate && DisplayModes.switchTo(this, f.info.video?.fps)) {
             delay(1500) // let the TV and the receiver re-lock before audio starts
@@ -368,21 +372,27 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 val text = texts.firstOrNull { externalSubOf(it.format)?.id == id }
                 if (text == null && texts.none { externalSubOf(it.format) != null }) return@let // side-loaded tracks not there yet
                 pendingSubId = null
-                val audio = TrackRules.chooseAudio(tracks, keepAudioKey ?: audioPref, detail?.originalLanguage)
+                val audio = TrackRules.chooseAudio(tracks, keepAudioKey ?: audioPref, detail?.originalLanguage, rememberedAudio())
                 player.trackSelectionParameters = if (text != null) TrackRules.apply(player.trackSelectionParameters, audio, text)
                     else player.trackSelectionParameters
+                if (text != null) rememberSub(text.format)
                 tracksApplied = true
                 return
             }
             if (!tracksApplied) {
-                val autoAudio = TrackRules.chooseAudio(tracks, null, detail?.originalLanguage)
-                val autoText = TrackRules.chooseText(tracks, autoAudio?.format, null)
+                // "Automatic" includes the language last picked by hand, so a title that just follows it is saved
+                // as "auto" and keeps following it; only a different pick is saved for the title.
+                val rAudio = rememberedAudio(); val rSub = rememberedSub()
+                val autoAudio = TrackRules.chooseAudio(tracks, null, detail?.originalLanguage, rAudio)
+                val autoText = TrackRules.chooseText(tracks, autoAudio?.format, null, rSub)
                 autoAudioKey = autoAudio?.let { TrackRules.audioKey(it.format) }
                 autoTextKey = TrackRules.textKey(autoText?.format)
-                val audio = TrackRules.chooseAudio(tracks, audioPref, detail?.originalLanguage)
-                val text = TrackRules.chooseText(tracks, audio?.format, subPref)
+                val audio = TrackRules.chooseAudio(tracks, audioPref, detail?.originalLanguage, rAudio)
+                val text = TrackRules.chooseText(tracks, audio?.format, subPref, rSub)
                 player.trackSelectionParameters = TrackRules.apply(player.trackSelectionParameters, audio, text)
                 tracksApplied = true
+                Log.i("Tracks", "audio=${audio?.let { TrackRules.audioKey(it.format) }} (title=$audioPref remembered=$rAudio " +
+                    "original=${detail?.originalLanguage}) text=${TrackRules.textKey(text?.format)} (title=$subPref remembered=$rSub)")
             }
         }
 
@@ -457,7 +467,21 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         return super.dispatchKeyEvent(event)
     }
 
-    // ---------------------------------------------------------------- subtitle delay
+    // ---------------------------------------------------------------- subtitle and audio delay
+    private fun rememberedAudio() = Graph.prefs.lastAudioLang
+    private fun rememberedSub() = Graph.prefs.lastSubChoice
+    /** A track picked by hand sets the language the next titles start with (not from a bonus clip). */
+    private fun rememberAudio(f: Format) {
+        if (detail?.isExtra != true) TrackRules.lang(f)?.let { Graph.prefs.lastAudioLang = it }
+    }
+    private fun rememberSub(f: Format?) {
+        if (detail?.isExtra != true) TrackRules.subChoice(f)?.let { Graph.prefs.lastSubChoice = it }
+    }
+
+    private val syncingAudio get() = ui.syncKind == "audio"
+    private fun syncValue() = if (syncingAudio) ui.audioDelayMs else ui.subDelayMs
+    private fun setSyncValue(ms: Long) = if (syncingAudio) setAudioDelay(ms) else setSubDelay(ms)
+
     /** Sync bar keys. On the value: Left/Right adjust, Down goes to Azzera, OK closes. On Azzera: OK resets, Up goes back. */
     private fun syncKey(event: KeyEvent) {
         val code = event.keyCode
@@ -466,7 +490,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
         if (ui.syncOnReset) {
             when {
-                ok && event.repeatCount == 0 -> { setSubDelay(0); ui.syncOnReset = false }
+                ok && event.repeatCount == 0 -> { setSyncValue(0); ui.syncOnReset = false }
                 code == KeyEvent.KEYCODE_DPAD_UP -> ui.syncOnReset = false
             }
             return
@@ -477,15 +501,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 // Held: a steady pace, not the remote's raw repeat rate; after about a second, bigger steps.
                 if (event.repeatCount > 0 && now - lastSyncRepeat < SYNC_REPEAT_MS) return
                 lastSyncRepeat = now
-                val step = if (event.repeatCount >= 8) 500L else 100L
-                setSubDelay(ui.subDelayMs + if (code == KeyEvent.KEYCODE_DPAD_RIGHT) step else -step)
+                val big = event.repeatCount >= 8
+                val step = if (syncingAudio) (if (big) 50L else 10L) else (if (big) 500L else 100L)
+                setSyncValue(syncValue() + if (code == KeyEvent.KEYCODE_DPAD_RIGHT) step else -step)
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> ui.syncOnReset = true
             else -> if (ok && event.repeatCount == 0) ui.syncing = false
         }
     }
 
-    /** The subtitle delay is kept per file; bonus clips have ids of their own, stored negated so they can't clash. */
+    /** The subtitle and audio delays are kept per file; bonus clips have ids of their own, stored negated so they can't clash. */
     private fun delayKey(d: Detail?, f: MediaFile) = if (d?.isExtra == true) -f.id else f.id
 
     private fun setSubDelay(ms: Long, save: Boolean = true) {
@@ -496,7 +521,16 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (save) file?.let { Graph.prefs.setSubDelayMs(delayKey(detail, it), v) }
     }
 
-    private fun openSync() {
+    private fun setAudioDelay(ms: Long, save: Boolean = true) {
+        val v = ms.coerceIn(-MAX_AUDIO_DELAY_MS, MAX_AUDIO_DELAY_MS)
+        audioDelay.us = v * 1000
+        ui.audioDelayMs = v
+        stats.audioDelayMs = v
+        if (save) file?.let { Graph.prefs.setAudioDelayMs(delayKey(detail, it), v) }
+    }
+
+    private fun openSync(kind: String) {
+        ui.syncKind = kind
         ui.sheet = null
         hideControls()
         ui.syncOnReset = false
@@ -606,7 +640,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         if (type == C.TRACK_TYPE_TEXT) {
             val none = groups.none { g -> (0 until g.length).any { g.isTrackSelected(it) } }
             if (!none) {
-                out += TrackOption(Lang.s.sync, Lang.s.delayOf(formatSubDelay(ui.subDelayMs)), false) { openSync() }
+                out += TrackOption(Lang.s.sync, Lang.s.delayOf(formatSubDelay(ui.subDelayMs)), false) { openSync("sub") }
                 if (ui.subDelayMs != 0L) out += TrackOption(Lang.s.resetDelay, null, false) {
                     setSubDelay(0)
                     ui.options = trackOptions(kind)
@@ -615,6 +649,13 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             out += TrackOption(Lang.s.none, null, none) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                rememberSub(null)
+                ui.options = trackOptions(kind)
+            }
+        } else if (groups.isNotEmpty()) {
+            out += TrackOption(Lang.s.sync, Lang.s.delayOf(formatAudioDelay(ui.audioDelayMs)), false) { openSync("audio") }
+            if (ui.audioDelayMs != 0L) out += TrackOption(Lang.s.resetDelay, null, false) {
+                setAudioDelay(0)
                 ui.options = trackOptions(kind)
             }
         }
@@ -657,6 +698,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(type, false)
                     .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                if (type == C.TRACK_TYPE_AUDIO) rememberAudio(f) else rememberSub(f)
                 ui.options = trackOptions(kind)
             }
         }
@@ -835,6 +877,8 @@ class StatsCollector : AnalyticsListener {
     private var bitrateEstimate = 0L
     /** Shown on the subtitle line when not 0. */
     var subDelayMs = 0L
+    /** Shown on the audio line when not 0. */
+    var audioDelayMs = 0L
 
     /** What ffprobe on the NAS found in the file: frame rate and HDR come from here (MKV tags are often missing). */
     private var probe: it.filmografo.tv.data.MediaInfo? = null
@@ -886,7 +930,8 @@ class StatsCollector : AnalyticsListener {
             "Video" to (v?.let { "${it.codecs ?: it.sampleMimeType} · ${it.width}×${it.height} · ${fps?.let { f -> String.format(Lang.locale, "%.3f fps", f) } ?: "?"}" } ?: "–"),
             str.statRange to gamut,
             str.statVideoDecoder to (videoDecoder ?: "–"),
-            "Audio" to (a?.let { listOfNotNull(it.sampleMimeType, "${it.channelCount} ch", it.language ?: "?", it.label).joinToString(" · ") } ?: "–"),
+            "Audio" to (a?.let { listOfNotNull(it.sampleMimeType, "${it.channelCount} ch", it.language ?: "?", it.label,
+                audioDelayMs.takeIf { d -> d != 0L }?.let { d -> str.statDelay(formatAudioDelay(d)) }).joinToString(" · ") } ?: "–"),
             str.statAudioOutput to (audioOutput ?: "–"),
             audioDecoder?.let { str.statAudioDecoder to it },
             str.subtitles to (TrackRules.selected(player.currentTracks).second?.let { t ->

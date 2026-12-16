@@ -132,8 +132,12 @@ class PlayerUi {
 
     /** Subtitle delay of the current file, ms (positive = later). */
     var subDelayMs by mutableLongStateOf(0L)
-    /** The subtitle sync bar is open (Left/Right adjust the delay). */
+    /** Audio delay of the current file, ms (positive = audio later). */
+    var audioDelayMs by mutableLongStateOf(0L)
+    /** The sync bar is open (Left/Right adjust the delay). */
     var syncing by mutableStateOf(false)
+    /** What the sync bar adjusts: "sub" or "audio". */
+    var syncKind by mutableStateOf("sub")
     /** In the sync bar, the Azzera button is highlighted instead of the value. */
     var syncOnReset by mutableStateOf(false)
 }
@@ -142,6 +146,11 @@ class PlayerUi {
 fun formatSubDelay(ms: Long): String {
     val v = String.format(Lang.locale, "%.1f", kotlin.math.abs(ms) / 1000.0)
     return when { ms > 0 -> "+$v s"; ms < 0 -> "−$v s"; else -> "$v s" }
+}
+
+/** "+90 ms", "−40 ms", "0 ms" (real minus sign). */
+fun formatAudioDelay(ms: Long): String = when {
+    ms > 0 -> "+$ms ms"; ms < 0 -> "−${-ms} ms"; else -> "0 ms"
 }
 
 interface PlayerActions {
@@ -188,18 +197,19 @@ fun PlayerOverlay(ui: PlayerUi, actions: PlayerActions) {
 }
 
 /**
- * Subtitle delay, at the top so the subtitles stay visible below while you adjust. Keys are handled by
+ * Subtitle or audio delay, at the top so the subtitles stay visible below while you adjust. Keys are handled by
  * PlayerActivity (nothing here takes focus): Left/Right adjust, Down/Up move between value and Azzera.
  */
 @Composable
 private fun SyncBar(ui: PlayerUi) {
-    val ms = ui.subDelayMs
+    val audio = ui.syncKind == "audio"
+    val ms = if (audio) ui.audioDelayMs else ui.subDelayMs
     Column(
         Modifier.padding(top = 36.dp).width(420.dp).background(pal.surface.copy(alpha = 0.96f), CardShape)
             .padding(horizontal = 26.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(Lang.s.subtitleDelay, color = pal.muted, fontFamily = Sans, fontSize = 14.sp)
+        Text(if (audio) Lang.s.audioDelay else Lang.s.subtitleDelay, color = pal.muted, fontFamily = Sans, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         // The value: highlighted (accent ring) when Left/Right adjust it.
         val onValue = !ui.syncOnReset
@@ -210,12 +220,16 @@ private fun SyncBar(ui: PlayerUi) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("◀", color = pal.text.copy(alpha = if (onValue) 0.8f else 0.3f), fontSize = 18.sp)
-            Text(formatSubDelay(ms), color = pal.text, style = MaterialTheme.typography.headlineMedium,
+            Text(if (audio) formatAudioDelay(ms) else formatSubDelay(ms), color = pal.text, style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(horizontal = 22.dp))
             Text("▶", color = pal.text.copy(alpha = if (onValue) 0.8f else 0.3f), fontSize = 18.sp)
         }
         Text(
-            when { ms > 0 -> Lang.s.subsLater; ms < 0 -> Lang.s.subsEarlier; else -> Lang.s.noDelay },
+            when {
+                ms > 0 -> if (audio) Lang.s.audioLater else Lang.s.subsLater
+                ms < 0 -> if (audio) Lang.s.audioEarlier else Lang.s.subsEarlier
+                else -> Lang.s.noDelay
+            },
             color = pal.muted, fontFamily = Sans, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
         )
         Spacer(Modifier.height(14.dp))

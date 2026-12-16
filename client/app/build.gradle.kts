@@ -15,8 +15,8 @@ android {
         applicationId = "it.filmografo.tv"
         minSdk = 30 // Shield TV runs Android 11
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.9.0"
+        versionCode = 25
+        versionName = "1.10.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // Shield TV
     }
 
@@ -30,6 +30,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // JVM unit tests (TrackRules): Media3's Format calls android.text.TextUtils, which the stub android.jar
+    // only provides when stubs return default values.
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -82,4 +86,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    testImplementation("junit:junit:4.13.2")
 }

@@ -99,11 +99,13 @@ Screenshots in English; Italian is the default and one setting away (see [Langua
 - **Home:** Continua a guardare, Da vedere (watchlist), recently added, Criterion row, director rows.
   Also Film / Serie TV grids, Collezioni (Criterion, saga, director, genre, decade), custom lists, search.
 - **Playback:** resume, watched state (≥ 92 %), Up Next countdown for episodes, output refresh rate
-  switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), subtitle delay (remembered per
-  file), stats panel.
+  switched to the film (23.976 → 23.976 Hz, 24 → 24 Hz, 25 → 50 Hz), subtitle and audio delay (remembered
+  per file), stats panel.
 - **Track rules:** original-language audio (from TMDB) in the best quality available, subtitles in the app's
   language (Italian films with the app in Italian: Italian audio + forced Italian subtitles only; the same for
-  English). Choices you make in the player are remembered per title.
+  English). Choices you make in the player are remembered per title, and their language carries over to the
+  next titles (pick English subtitles once and later films start with English subtitles; turning subtitles off
+  carries over too). Impostazioni → *Lingue ricordate* shows them and resets them to automatic.
 - **Italian or English:** the TV app and the control panel each have their own language setting (see
   [Language](#language--lingua)); TMDB metadata can be fetched in either.
 - **Look:** warm, quiet and simple — two themes to pick in Impostazioni (**Espresso** with terracotta,
@@ -114,8 +116,10 @@ Screenshots in English; Italian is the default and one setting away (see [Langua
 | Format | What the receiver gets |
 |---|---|
 | TrueHD / Atmos, DD+ / Atmos, Dolby Digital, DTS | the original bitstream (passthrough) |
-| DTS-HD MA, DTS:X | **multichannel PCM, decoded on the Shield.** The Shield's audio driver rejects DTS-HD through Android's AudioTrack API. The PCM currently leaves the Shield as 16-bit, so 24-bit DTS-HD MA loses its lowest 8 bits; DTS:X plays as 7.1 without height objects |
-| FLAC, LPCM, AAC, Opus | multichannel PCM (normal Android decoding) |
+| DTS-HD MA, DTS:X | **multichannel PCM, decoded on the Shield.** The Shield's audio driver rejects DTS-HD through Android's AudioTrack API. 5.1/7.1 leaves the Shield as 32-bit PCM over a direct HDMI output, which keeps 24-bit DTS-HD MA at full precision; DTS:X plays as 7.1 without height objects |
+| FLAC, LPCM, AAC, Opus | multichannel PCM (normal Android decoding), 32-bit for 5.1/7.1 like DTS-HD |
+
+Stereo and mono PCM go through Android's mixer, which outputs 16-bit; the Shield has no direct 48 kHz stereo output, so 24-bit stereo tracks lose their lowest 8 bits.
 
 **Turn off Dolby audio processing** on the Shield (Settings → Device Preferences → Display & Sound → Advanced sound settings). With it on, the Shield routes the app's decoded PCM through its Dolby mixer and sends Dolby Digital Plus to HDMI instead (measured with a DTS-HD MA film: 5.1 PCM in, E-AC3 out). With it off, the same film leaves the Shield as 6-channel PCM.
 
@@ -248,12 +252,20 @@ the direction.
 | Back | close the track panel → hide the controls → leave the player (progress is saved) |
 
 The Audio and Sottotitoli panels label every track with what the NAS found in the file
-(e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title.
+(e.g. "Inglese · TrueHD Atmos 7.1"); a track you pick there is remembered for that title, and its language
+becomes the starting choice for the next films and episodes (a title without that language falls back to the
+rules above; picks inside bonus clips don't count).
 
 **Subtitles out of sync?** Sottotitoli → **Sincronizzazione** opens a small bar at the top of the screen
 while the film keeps playing: Left/Right move the subtitles earlier/later by 0.1 s (hold for 0.5 s steps),
 Down then OK on **Azzera** resets to 0, OK or Back closes. The delay is remembered for that file; the panel
 also has an *Azzera ritardo* row while a delay is set. It works for every subtitle kind, PGS included.
+
+**Lip sync off?** Audio → **Sincronizzazione** opens the same bar for the sound: Left/Right move the audio
+later/earlier by 10 ms (hold for 50 ms steps), up to ±2 s. Every film starts at 0 and the delay is remembered
+for that file only. It works on every track, decoded or bitstreamed: the picture is moved against the sound,
+the audio itself is untouched. (Measured on one setup: the TV and receiver played decoded PCM about 95 ms
+and Dolby Digital about 60 ms ahead of the picture, so +60…+90 ms is the range to start from.)
 
 **Missing subtitles?** Sottotitoli → **Cerca online…** searches OpenSubtitles and SubDL for this title, in the
 app's language and in English. Results marked *sincronizzato* were made for this exact file (OpenSubtitles'

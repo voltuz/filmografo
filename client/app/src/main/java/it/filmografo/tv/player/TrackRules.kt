@@ -18,6 +18,9 @@ import it.filmografo.tv.ui.Lang
  *    full subs in that language. With Italian as the app's language and no Italian subs, English subs
  *    when the audio is not English; with English there is no further fallback. Else none.
  *  - A choice the user made earlier for this title (saved on the server) always wins.
+ *  - Next comes the language last picked by hand in the player, on any title (kept on the Shield): audio in
+ *    that language, subtitles in that language (or off, if subtitles were last turned off). A title without a
+ *    track in that language falls back to the rules above.
  */
 @UnstableApi
 object TrackRules {
@@ -71,15 +74,23 @@ object TrackRules {
             (0 until g.length).filter { g.isTrackSupported(it, true) }.map { Pick(g.mediaTrackGroup, it) }
         }
 
+    /** What a hand-picked subtitle choice remembers for the next titles: "off", "en" or "en|forced". */
+    fun subChoice(f: Format?): String? = when {
+        f == null -> "off"
+        else -> lang(f)?.let { if (isForced(f)) "$it|forced" else it }
+    }
+
     fun audioKey(f: Format) = "${lang(f)}|${f.sampleMimeType}|${f.channelCount}"
     fun textKey(f: Format?) = if (f == null) "off" else "${lang(f)}|${if (isForced(f)) 1 else 0}|${f.sampleMimeType}"
 
     /** [originalLanguage]: ISO 639-1 from TMDB ("en", "ko"…), so a disc that lists a German dub first still plays English. */
-    fun chooseAudio(tracks: Tracks, saved: String?, originalLanguage: String? = null): Pick? {
+    /** [remembered]: the audio language last picked by hand on any title (ISO 639-1), see [subChoice]. */
+    fun chooseAudio(tracks: Tracks, saved: String?, originalLanguage: String? = null, remembered: String? = null): Pick? {
         val all = picks(tracks, C.TRACK_TYPE_AUDIO)
         if (all.isEmpty()) return null
         saved?.let { key -> all.firstOrNull { audioKey(it.format) == key }?.let { return it } }
         val main = all.filterNot { isCommentary(it.format) }.ifEmpty { all }
+        remembered?.let { r -> main.filter { lang(it.format) == r }.maxByOrNull { audioQuality(it.format) }?.let { return it } }
         val byOriginal = originalLanguage?.let { o -> main.filter { lang(it.format) == o } }.orEmpty()
         if (byOriginal.isNotEmpty()) return byOriginal.maxBy { audioQuality(it.format) }
         val original = main.firstOrNull { (it.format.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0 } ?: main.first()
@@ -87,17 +98,28 @@ object TrackRules {
         return sameLang.maxBy { audioQuality(it.format) }
     }
 
-    /** Returns null for "no subtitles". */
-    fun chooseText(tracks: Tracks, audio: Format?, saved: String?): Pick? {
+    /**
+     * Returns null for "no subtitles". [remembered]: the subtitles last picked by hand on any title, as
+     * [subChoice] gives it ("off", "en", "en|forced"). [appLanguage]: the app's language ("it" or "en").
+     */
+    fun chooseText(tracks: Tracks, audio: Format?, saved: String?, remembered: String? = null,
+                   appLanguage: String = Lang.code): Pick? {
         val all = picks(tracks, C.TRACK_TYPE_TEXT)
         if (saved != null) {
             if (saved == "off") return null
             all.firstOrNull { textKey(it.format) == saved }?.let { return it }
         }
-        val audioLang = audio?.let { lang(it) }
-        val preferred = Lang.code  // "it" or "en", the same 2-letter form lang() returns
         fun best(language: String) = all.filter { lang(it.format) == language && !isForced(it.format) }
             .sortedBy { if (isSdh(it.format)) 1 else 0 }.firstOrNull()
+        if (remembered != null) {
+            if (remembered == "off") return null
+            val language = remembered.substringBefore('|')
+            val pick = if (remembered.endsWith("|forced")) all.firstOrNull { lang(it.format) == language && isForced(it.format) }
+                else best(language)
+            if (pick != null) return pick
+        }
+        val audioLang = audio?.let { lang(it) }
+        val preferred = appLanguage  // "it" or "en", the same 2-letter form lang() returns
         return when {
             audioLang == preferred -> all.firstOrNull { lang(it.format) == preferred && isForced(it.format) }
             else -> best(preferred) ?: if (preferred == "it" && audioLang != "en") best("en") else null

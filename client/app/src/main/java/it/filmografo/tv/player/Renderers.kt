@@ -31,10 +31,15 @@ class FilmografoRenderersFactory(
     context: Context,
     private val dvProfile7: Boolean,
     private val subtitleDelay: SubtitleDelay,
+    private val audioDelay: AudioDelay,
 ) : DefaultRenderersFactory(context) {
     init {
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
         setEnableDecoderFallback(true)
+        // Decoded PCM as float, so 24-bit sources keep their precision: on the Shield a float 5.1/7.1 track gets a
+        // direct HDMI output at 32 bits (measured); 16-bit output dropped the lowest 8 bits. Stereo still goes
+        // through Android's 16-bit mixer either way. Bitstream passthrough is unaffected.
+        setEnableAudioFloatOutput(true)
     }
 
     override fun buildTextRenderers(
@@ -53,7 +58,8 @@ class FilmografoRenderersFactory(
         context: Context,
         enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean,
-    ): AudioSink? = super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { HbrPassthroughAudioSink(it) }
+    ): AudioSink? = super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        ?.let { HbrPassthroughAudioSink(it, audioDelay) }
 
     override fun buildVideoRenderers(
         context: Context,
@@ -83,6 +89,12 @@ class SubtitleDelay {
     @Volatile var us: Long = 0
 }
 
+/** Audio delay chosen in the player: written on the main thread, read on the playback thread. */
+class AudioDelay {
+    /** Positive: audio later than the picture; negative: earlier. */
+    @Volatile var us: Long = 0
+}
+
 /**
  * Shifts subtitles in time without touching audio or video: the text renderer is told the playhead is
  * `delay` earlier than it is, so a line timed at T shows at T + delay. Works for every subtitle kind
@@ -106,7 +118,7 @@ class DelayedTextRenderer(renderer: Renderer, private val delay: SubtitleDelay) 
  *    configured as 8 channels; the receiver still decodes the real 5.1 from the bitstream.
  */
 @UnstableApi
-class HbrPassthroughAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+class HbrPassthroughAudioSink(sink: AudioSink, private val delay: AudioDelay) : ForwardingAudioSink(sink) {
     private fun isDtsHd(f: Format) = f.sampleMimeType == MimeTypes.AUDIO_DTS_HD || f.sampleMimeType == MimeTypes.AUDIO_DTS_X
 
     override fun supportsFormat(format: Format): Boolean = !isDtsHd(format) && super.supportsFormat(format)
@@ -118,6 +130,16 @@ class HbrPassthroughAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         val format = if (inputFormat.sampleMimeType == MimeTypes.AUDIO_TRUEHD && inputFormat.channelCount in 1..7)
             inputFormat.buildUpon().setChannelCount(8).build() else inputFormat
         super.configure(format, specifiedBufferSize, outputChannels)
+    }
+
+    /**
+     * Audio delay: the sink's position is the playback clock, and the picture follows the clock. Reporting
+     * `position + delay` moves the picture ahead of the sound by `delay`, so the audio is heard that much later
+     * (earlier when negative). Same for decoded PCM and bitstream; the audio itself is untouched.
+     */
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val p = super.getCurrentPositionUs(sourceEnded)
+        return if (p == AudioSink.CURRENT_POSITION_NOT_SET) p else p + delay.us
     }
 }
 

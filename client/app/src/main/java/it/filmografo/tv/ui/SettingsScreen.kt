@@ -104,6 +104,8 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
     var subScale by remember { mutableStateOf(p.subtitleScale) }
     var skipBack by remember { mutableStateOf(p.skipBackS) }
     var skipFwd by remember { mutableStateOf(p.skipForwardS) }
+    var lastAudio by remember { mutableStateOf(p.lastAudioLang) }
+    var lastSub by remember { mutableStateOf(p.lastSubChoice) }
     val first = remember { FocusRequester() }
 
     Column(Modifier.fillMaxSize().verticalScroll(scroll)
@@ -157,6 +159,20 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
                     PillButton(l, { subScale = v; p.subtitleScale = v }, selected = subScale == v)
                 }
             }
+            // The languages last picked by hand in the player: the next titles start with them.
+            Column(Modifier.padding(top = 6.dp)) {
+                Text(s.rememberedLanguages, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                val audioText = lastAudio?.let { langName(it) } ?: s.automaticLower
+                val subText = when (val v = lastSub) {
+                    null -> s.automaticLower
+                    "off" -> s.noneLower
+                    else -> langName(v.substringBefore('|')) + if (v.endsWith("|forced")) " (${s.forcedTag})" else ""
+                }
+                Text(s.rememberedLanguagesValue(audioText, subText), color = pal.muted, style = MaterialTheme.typography.bodyMedium)
+                Text(s.rememberedLanguagesHint, color = pal.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            // Always there: removing the focused button would send focus back to the top of the page.
+            PillButton(s.reset, { p.clearRememberedLanguages(); lastAudio = null; lastSub = null })
             SkipChoice(s.skipBack, s.skipBackHint, skipBack) {
                 skipBack = it; p.skipBackS = it
             }

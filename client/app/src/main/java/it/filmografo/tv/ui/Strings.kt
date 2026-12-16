@@ -129,6 +129,10 @@ interface Strings {
     val statsTitle: String
     val statsSubtitle: String
     val subtitleSize: String
+    val rememberedLanguages: String
+    fun rememberedLanguagesValue(audio: String, subs: String): String
+    val rememberedLanguagesHint: String
+    val automaticLower: String
     val subSmall: String
     val subNormal: String
     val subLarge: String
@@ -180,6 +184,9 @@ interface Strings {
     val pause: String
     val subtitleDelay: String
     val subsLater: String
+    val audioDelay: String
+    val audioLater: String
+    val audioEarlier: String
     val subsEarlier: String
     val noDelay: String
     val reset: String
@@ -367,6 +374,10 @@ object It : Strings {
     override val statsTitle = "Statistiche durante la riproduzione"
     override val statsSubtitle = "Decoder, gamma dinamica, passthrough audio, buffer"
     override val subtitleSize = "Dimensione sottotitoli"
+    override val rememberedLanguages = "Lingue ricordate"
+    override fun rememberedLanguagesValue(audio: String, subs: String) = "Audio: $audio · Sottotitoli: $subs"
+    override val rememberedLanguagesHint = "L'ultima scelta fatta nel lettore vale per i titoli successivi. Azzera per tornare alla scelta automatica."
+    override val automaticLower = "automatica"
     override val subSmall = "Piccoli"
     override val subNormal = "Normali"
     override val subLarge = "Grandi"
@@ -415,6 +426,9 @@ object It : Strings {
     override val pause = "Pausa"
     override val subtitleDelay = "Ritardo sottotitoli"
     override val subsLater = "sottotitoli dopo"
+    override val audioDelay = "Ritardo audio"
+    override val audioLater = "audio dopo l'immagine"
+    override val audioEarlier = "audio prima dell'immagine"
     override val subsEarlier = "sottotitoli prima"
     override val noDelay = "nessun ritardo"
     override val reset = "Azzera"
@@ -593,6 +607,10 @@ object En : Strings {
     override val statsTitle = "Stats during playback"
     override val statsSubtitle = "Decoder, dynamic range, audio passthrough, buffer"
     override val subtitleSize = "Subtitle size"
+    override val rememberedLanguages = "Remembered languages"
+    override fun rememberedLanguagesValue(audio: String, subs: String) = "Audio: $audio · Subtitles: $subs"
+    override val rememberedLanguagesHint = "Your last pick in the player carries over to the next titles. Reset to go back to the automatic choice."
+    override val automaticLower = "automatic"
     override val subSmall = "Small"
     override val subNormal = "Normal"
     override val subLarge = "Large"
@@ -641,6 +659,9 @@ object En : Strings {
     override val pause = "Pause"
     override val subtitleDelay = "Subtitle delay"
     override val subsLater = "subtitles later"
+    override val audioDelay = "Audio delay"
+    override val audioLater = "audio after the picture"
+    override val audioEarlier = "audio before the picture"
     override val subsEarlier = "subtitles earlier"
     override val noDelay = "no delay"
     override val reset = "Reset"

@@ -88,6 +88,23 @@ class Prefs(context: Context) {
         else sp.edit().putLong("sub_delay_$fileId", ms).apply()
     }
 
+    /** Audio delay set in the player for one video file (ms, positive = audio later). 0 is not stored. */
+    fun audioDelayMs(fileId: Long): Long = sp.getLong("audio_delay_$fileId", 0L)
+    fun setAudioDelayMs(fileId: Long, ms: Long) {
+        if (ms == 0L) sp.edit().remove("audio_delay_$fileId").apply()
+        else sp.edit().putLong("audio_delay_$fileId", ms).apply()
+    }
+
+    /** Language of the audio track last picked by hand in the player (ISO 639-1, "en"); null = automatic. */
+    var lastAudioLang: String?
+        get() = sp.getString("last_audio_lang", null)
+        set(v) = sp.edit().apply { if (v == null) remove("last_audio_lang") else putString("last_audio_lang", v) }.apply()
+    /** Subtitles last picked by hand: "off", "en" or "en|forced"; null = automatic. */
+    var lastSubChoice: String?
+        get() = sp.getString("last_sub_choice", null)
+        set(v) = sp.edit().apply { if (v == null) remove("last_sub_choice") else putString("last_sub_choice", v) }.apply()
+    fun clearRememberedLanguages() = sp.edit().remove("last_audio_lang").remove("last_sub_choice").apply()
+
     companion object {
         /** No built-in address: it comes from the setup screen or from deploy/install-shield.sh. */
         const val DEFAULT_SERVER = ""
