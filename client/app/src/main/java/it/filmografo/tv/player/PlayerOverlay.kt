@@ -273,6 +273,14 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
     val audioFocus = remember { FocusRequester() }
     val subsFocus = remember { FocusRequester() }
     val timelineFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    val fwdFocus = remember { FocusRequester() }
+    val infoFocus = remember { FocusRequester() }
+    // Down from the timeline returns to the button you left (Play when the controls open). Left to the focus
+    // search, the button nearest the full-width timeline won, which was Audio. (focusRestorer on the row put
+    // focus on the row itself, so no button was selected.)
+    var lastButton by remember { mutableStateOf(playFocus) }
+    fun Modifier.button(fr: FocusRequester) = focusRequester(fr).onFocusChanged { if (it.isFocused) lastButton = fr }
     val full = !ui.timelineOnly
     // While a panel is open nothing under it may take focus: when the panel swaps its list (tracks <-> online
     // search) the focused row goes away for a frame, and focus used to land on the timeline, flashing its playhead.
@@ -291,22 +299,23 @@ private fun Controls(ui: PlayerUi, actions: PlayerActions) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, pal.bg.copy(alpha = if (full) 0.92f else 0.8f))))
                 .padding(start = 56.dp, end = 56.dp, top = if (full) 80.dp else 60.dp, bottom = 40.dp),
         ) {
-            Timeline(ui, actions, timelineFocus)
+            Timeline(ui, actions, timelineFocus, down = lastButton)
             if (full) Spacer(Modifier.height(22.dp))
             if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val back = it.filmografo.tv.Graph.prefs.skipBackS
                 val fwd = it.filmografo.tv.Graph.prefs.skipForwardS
-                PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, Modifier.holdToScrub(actions, forward = false),
+                PillButton("$back s", { actions.touched(); actions.seekBy(-back * 1000L) }, Modifier.button(backFocus).holdToScrub(actions, forward = false),
                     icon = skipIcon(back, forward = false))
                 PillButton(if (ui.playing) Lang.s.pause else Lang.s.play, { actions.touched(); actions.playPause() },
-                    Modifier.focusRequester(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
+                    Modifier.button(playFocus), if (ui.playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
                     sizeFor = listOf(Lang.s.play, Lang.s.pause))
-                PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, Modifier.holdToScrub(actions, forward = true),
+                PillButton("$fwd s", { actions.touched(); actions.seekBy(fwd * 1000L) }, Modifier.button(fwdFocus).holdToScrub(actions, forward = true),
                     icon = skipIcon(fwd, forward = true))
                 Spacer(Modifier.weight(1f))
-                PillButton("Audio", { actions.openSheet("audio") }, Modifier.focusRequester(audioFocus), Icons.Outlined.MusicNote)
-                PillButton(Lang.s.subtitles, { actions.openSheet("subs") }, Modifier.focusRequester(subsFocus), Icons.Outlined.Subtitles)
-                PillButton("Info", { actions.touched(); actions.toggleStats() }, icon = Icons.Outlined.Info, selected = ui.showStats)
+                PillButton("Audio", { actions.openSheet("audio") }, Modifier.button(audioFocus), Icons.Outlined.MusicNote)
+                PillButton(Lang.s.subtitles, { actions.openSheet("subs") }, Modifier.button(subsFocus), Icons.Outlined.Subtitles)
+                PillButton("Info", { actions.touched(); actions.toggleStats() }, Modifier.button(infoFocus), Icons.Outlined.Info,
+                    selected = ui.showStats)
             }
         }
     }
@@ -357,10 +366,11 @@ private fun Modifier.holdToScrub(actions: PlayerActions, forward: Boolean) = onP
  * the controls, Down opens the buttons (or moves to them).
  */
 @Composable
-private fun Timeline(ui: PlayerUi, actions: PlayerActions, focus: FocusRequester) {
+private fun Timeline(ui: PlayerUi, actions: PlayerActions, focus: FocusRequester, down: FocusRequester) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier.focusRequester(focus)
+            .focusProperties { this.down = down }
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { e ->
                 if (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) {
