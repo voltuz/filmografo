@@ -3,7 +3,31 @@ package it.filmografo.tv.ui
 import android.content.Intent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.focusGroup
@@ -56,7 +80,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
 import androidx.tv.material3.TabDefaults
 import androidx.tv.material3.TabRow
-import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import it.filmografo.tv.Graph
 import it.filmografo.tv.data.Updater
@@ -197,6 +220,7 @@ private fun androidx.navigation.NavGraphBuilder.tab(route: String, content: @Com
 private fun TopBar(current: String, go: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val tabRequesters = remember { List(tabs.size) { FocusRequester() } }
+    val pill = remember { TabPill() }
     // Walking along the bar moves the pill at once but only opens a screen once you stop for a moment,
     // so passing over Film/Serie TV/… doesn't build each of those screens.
     var pending by remember { mutableStateOf<String?>(null) }
@@ -238,12 +262,7 @@ private fun TopBar(current: String, go: (String) -> Unit) {
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             separator = { Spacer(Modifier.width(6.dp)) },
             indicator = { positions, rowFocused ->
-                positions.getOrNull(selected)?.let {
-                    TabRowDefaults.PillIndicator(
-                        currentTabPosition = it, doesTabRowHaveFocus = rowFocused,
-                        activeColor = pal.accent, inactiveColor = pal.surfaceHigh,
-                    )
-                }
+                positions.getOrNull(selected)?.let { TabPillIndicator(it, rowFocused, pill) }
             },
         ) {
             tabs.forEachIndexed { i, d ->
@@ -259,12 +278,14 @@ private fun TopBar(current: String, go: (String) -> Unit) {
                         }
                     },
                     onClick = { pendingJob?.cancel(); pending = null; go(d.route) },
+                    // Focused text stays light here: the dark-on-orange part is drawn by OnPill, under the pill only.
                     colors = TabDefaults.pillIndicatorTabColors(
                         contentColor = pal.text, inactiveContentColor = pal.muted,
-                        selectedContentColor = pal.text, focusedContentColor = pal.onAccent,
-                        focusedSelectedContentColor = pal.onAccent,
+                        selectedContentColor = pal.text, focusedContentColor = pal.text,
+                        focusedSelectedContentColor = pal.text,
                     ),
                 ) {
+                    OnPill(pill, pal.onAccent) {
                     val label = d.label(Lang.s)
                     if (label == null) {
                         Box {
@@ -278,9 +299,73 @@ private fun TopBar(current: String, go: (String) -> Unit) {
                         Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
+                    }
                 }
             }
         }
         }
     }
+}
+
+/**
+ * The tab bar's pill as it is this frame, so the labels can turn dark exactly where it covers them
+ * and the colour change slides with the pill instead of jumping from one tab to the next.
+ */
+private class TabPill {
+    /** The pill's own box (live: always where it was last placed). */
+    var coords: LayoutCoordinates? = null
+    /** Read while drawing so the labels redraw on every frame the pill moves or lights up. */
+    var motion by mutableStateOf<List<State<*>>>(emptyList())
+    /** 0 = resting grey pill (bar not focused), 1 = orange pill (bar focused). */
+    var lit by mutableStateOf<State<Float>?>(null)
+}
+
+/** TabRowDefaults.PillIndicator, same look and motion, that also tells [pill] where it is. */
+@Composable
+private fun TabPillIndicator(pos: DpRect, rowFocused: Boolean, pill: TabPill) {
+    val width = animateDpAsState(pos.right - pos.left, label = "pill.width")
+    val left = animateDpAsState(pos.left, label = "pill.left")
+    val lit = animateFloatAsState(if (rowFocused) 1f else 0f, label = "pill.lit")
+    val motion = remember(width, left) { listOf(width, left) }
+    pill.motion = motion
+    pill.lit = lit
+    val top = pos.top
+    val rest = pal.surfaceHigh; val active = pal.accent
+    Box(
+        Modifier.fillMaxWidth()
+            .wrapContentSize(Alignment.BottomStart)
+            .offset { IntOffset(left.value.roundToPx(), top.roundToPx()) }
+            .width(width.value)
+            .height(pos.bottom - pos.top)
+            .drawBehind {
+                drawRoundRect(lerp(rest, active, lit.value), cornerRadius = CornerRadius(size.height / 2))
+            }
+            .onPlaced { pill.coords = it }
+            .zIndex(-1f)
+    )
+}
+
+/** Draws [content] as is, except under the lit pill, where it is drawn in [onPill]. */
+@Composable
+private fun OnPill(pill: TabPill, onPill: Color, content: @Composable () -> Unit) {
+    val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    Box(
+        Modifier.onPlaced { here[0] = it }.drawWithContent {
+            pill.motion.forEach { it.value } // redraw as the pill moves
+            val lit = pill.lit?.value ?: 0f
+            val me = here[0]; val p = pill.coords
+            val r = if (me != null && p != null && me.isAttached && p.isAttached)
+                me.localBoundingBoxOf(p, clipBounds = false) else null
+            if (lit <= 0f || r == null || !r.overlaps(Rect(Offset.Zero, size))) { drawContent(); return@drawWithContent }
+            val shape = Path().apply { addRoundRect(RoundRect(r, CornerRadius(r.height / 2))) }
+            clipPath(shape, ClipOp.Difference) { this@drawWithContent.drawContent() }
+            clipPath(shape) {
+                // Repaint the label's own pixels only (SrcAtop in a layer), fading in with the pill's colour.
+                drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+                this@drawWithContent.drawContent()
+                drawRect(onPill.copy(alpha = lit), blendMode = BlendMode.SrcAtop)
+                drawContext.canvas.restore()
+            }
+        },
+    ) { content() }
 }
