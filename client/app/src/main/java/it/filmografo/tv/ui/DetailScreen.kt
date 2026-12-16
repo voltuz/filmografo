@@ -1,6 +1,8 @@
 package it.filmografo.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +45,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.tv.material3.LocalTextStyle
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sqrt
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +88,7 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val playFocus = remember { FocusRequester() }
+    val topBlock = remember { BringIntoViewRequester() }
     // The cast or crew circle a person page was opened from, so Back lands on it again (NONE: on Play).
     var personKey by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(FocusMemory.NONE) }
     val personFocus = remember { FocusRequester() }
@@ -90,73 +104,97 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(d.backdrop ?: d.still)
-        LazyColumn(state = listState, contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 56.dp),
+        // The page's top padding lives in the top block below, so showing that block shows the page's very top.
+        LazyColumn(state = listState, contentPadding = PaddingValues(start = 56.dp, end = 56.dp, bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                if (d.type == "episode") {
-                    Text("${d.showTitle ?: ""}  ·  " + Lang.s.seasonEpisode(d.season ?: 0, d.episode ?: 0),
-                        color = pal.accent, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                }
-                Text(d.title, style = MaterialTheme.typography.displaySmall, color = pal.text, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.dp))
-                if (d.originalTitle != null && d.originalTitle != d.title) {
-                    Text(d.originalTitle, color = pal.muted, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp)
-                }
-                Spacer(Modifier.height(14.dp))
-                MetaLine(listOf(
-                    d.year?.toString(), formatRuntime(d.runtimeMin), d.genres.take(3).joinToString(", ").ifEmpty { null },
-                    d.rating?.takeIf { it > 0 }?.let { String.format(Lang.locale, "★ %.1f", it) }, if (d.criterion) "Criterion" else null,
-                ))
-                if (d.directors.isNotEmpty()) {
-                    Text((if (d.type == "movie") Lang.s.directedBy else Lang.s.createdBy) + d.directors.joinToString(", "),
-                        color = pal.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
-                }
-                file?.let { Badges(it.info.badges, Modifier.padding(top = 14.dp)) }
-                Spacer(Modifier.height(16.dp))
-                d.tagline?.let {
-                    Text(it, color = pal.accent, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 820.dp).padding(bottom = 6.dp))
-                }
-                d.overview?.let {
-                    Text(it, color = pal.text.copy(alpha = 0.88f), maxLines = 4, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 820.dp), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
-                }
-                // Title, details and buttons form one block, so focusing Play keeps the title on screen.
-                // Coming back up to the buttons (from the cast, say) shows the whole top of the page again.
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
-                    .onFocusChanged {
-                        if (it.hasFocus) { personKey = FocusMemory.NONE; fromExtras = false }
-                        if (it.hasFocus && listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex > 0)
-                            scope.launch { listState.animateScrollToItem(0) }
-                    }) {
-                    if (file == null) {
-                        Text(Lang.s.fileUnavailable, color = pal.muted)
-                    } else {
-                        PillButton(if (resumeMs > 0) Lang.s.resumeFrom(formatTime(resumeMs)) else Lang.s.play,
-                            { nav.play(d.id, file.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
-                        if (resumeMs > 0) PillButton(Lang.s.fromStart, { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
-                        if (d.files.size > 1) PillButton(file.edition ?: Lang.s.version(fileIndex + 1), { pickVersion = true },
-                            icon = Icons.Outlined.Layers)
+                // Title, details and buttons form one block: focus anywhere in it (Play, Extras...) asks for the
+                // whole block, so coming back up from the cast shows the top of the page again. It goes through
+                // the same bring-into-view as the focus move, which then scrolls to fit both; a separate
+                // scrollToItem(0) here was cancelled by that scroll and left the title off screen.
+                Column(Modifier.bringIntoViewRequester(topBlock)
+                    .onFocusChanged { if (it.hasFocus) scope.launch { topBlock.bringIntoView() } }
+                    .padding(top = 40.dp)) {
+                    if (d.type == "episode") {
+                        Text("${d.showTitle ?: ""}  ·  " + Lang.s.seasonEpisode(d.season ?: 0, d.episode ?: 0),
+                            color = pal.accent, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
                     }
-                    PillButton(if (d.inWatchlist) Lang.s.inWatchlist else Lang.s.addToWatchlist, {
-                        scope.launch {
-                            runCatching {
-                                if (d.inWatchlist) Graph.api.removeFromList(Api.WATCHLIST, d.id)
-                                else Graph.api.addToList(Api.WATCHLIST, d.id)
-                            }
-                            onChanged()
+                    Text(d.title, style = MaterialTheme.typography.displaySmall, color = pal.text, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.dp))
+                    if (d.originalTitle != null && d.originalTitle != d.title) {
+                        Text(d.originalTitle, color = pal.muted, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    MetaLine(listOf(
+                        d.year?.toString(), formatRuntime(d.runtimeMin), d.genres.take(3).joinToString(", ").ifEmpty { null },
+                        d.rating?.takeIf { it > 0 }?.let { String.format(Lang.locale, "★ %.1f", it) }, if (d.criterion) "Criterion" else null,
+                    ))
+                    if (d.directors.isNotEmpty()) {
+                        Text((if (d.type == "movie") Lang.s.directedBy else Lang.s.createdBy) + d.directors.joinToString(", "),
+                            color = pal.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    file?.let { Badges(it.info.badges, Modifier.padding(top = 14.dp)) }
+                    Spacer(Modifier.height(16.dp))
+                    d.tagline?.let {
+                        // Keeps the orange readable where the backdrop is bright (right side): a soft dark band
+                        // behind the line (stacked rounded rects fake a blur, which Android 11 can't do) and a
+                        // tight halo round the letters. A text shadow alone is too faint on the thin italic.
+                        // In the app's background colour, never black: at its densest it matches the page.
+                        val shade = pal.bg
+                        val halo = with(LocalDensity.current) {
+                            Shadow(shade.copy(alpha = 0.6f), Offset(0f, 0.5.dp.toPx()), blurRadius = 3.dp.toPx())
                         }
-                    }, icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
-                    PillButton(if (d.watched) Lang.s.watched else Lang.s.markWatched, {
-                        scope.launch { runCatching { Graph.api.setWatched(d.id, !d.watched) }; onChanged() }
-                    }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
-                    if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
-                }
-                // On a line of its own: the row above can already fill the screen (resume time, version, watchlist).
-                if (d.extrasCount > 0) {
-                    PillButton(Lang.s.extrasButton(d.extrasCount), { fromExtras = true; nav.extras(d.id) },
-                        Modifier.padding(top = 12.dp).focusRequester(extrasFocus), Icons.Outlined.VideoLibrary)
+                        Text(it, color = pal.accent, fontStyle = FontStyle.Italic, fontFamily = Serif, fontSize = 18.sp,
+                            style = LocalTextStyle.current.copy(shadow = halo), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 820.dp).padding(bottom = 6.dp).drawBehind {
+                                // The band fades from `inset` inside the line to `reach` outside it (half that above
+                                // and below), along a Gaussian: see TaglineBand.
+                                val inset = 8.dp.toPx(); val reach = 44.dp.toPx()
+                                val layer = shade.copy(alpha = TaglineBand.alpha)
+                                for (t in TaglineBand.positions) {
+                                    val g = -inset + (inset + reach) * t
+                                    val gy = g * 0.5f
+                                    drawRoundRect(layer, topLeft = Offset(-g, -gy),
+                                        size = Size(size.width + 2 * g, size.height + 2 * gy),
+                                        cornerRadius = CornerRadius(size.height / 2 + gy))
+                                }
+                            })
+                    }
+                    d.overview?.let {
+                        Text(it, color = pal.text.copy(alpha = 0.88f), maxLines = 4, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 820.dp), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
+                        .onFocusChanged { if (it.hasFocus) { personKey = FocusMemory.NONE; fromExtras = false } }) {
+                        if (file == null) {
+                            Text(Lang.s.fileUnavailable, color = pal.muted)
+                        } else {
+                            PillButton(if (resumeMs > 0) Lang.s.resumeFrom(formatTime(resumeMs)) else Lang.s.play,
+                                { nav.play(d.id, file.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
+                            if (resumeMs > 0) PillButton(Lang.s.fromStart, { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
+                            if (d.files.size > 1) PillButton(file.edition ?: Lang.s.version(fileIndex + 1), { pickVersion = true },
+                                icon = Icons.Outlined.Layers)
+                        }
+                        PillButton(if (d.inWatchlist) Lang.s.inWatchlist else Lang.s.addToWatchlist, {
+                            scope.launch {
+                                runCatching {
+                                    if (d.inWatchlist) Graph.api.removeFromList(Api.WATCHLIST, d.id)
+                                    else Graph.api.addToList(Api.WATCHLIST, d.id)
+                                }
+                                onChanged()
+                            }
+                        }, icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
+                        PillButton(if (d.watched) Lang.s.watched else Lang.s.markWatched, {
+                            scope.launch { runCatching { Graph.api.setWatched(d.id, !d.watched) }; onChanged() }
+                        }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
+                        if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
+                    }
+                    // On a line of its own: the row above can already fill the screen (resume time, version, watchlist).
+                    if (d.extrasCount > 0) {
+                        PillButton(Lang.s.extrasButton(d.extrasCount), { fromExtras = true; nav.extras(d.id) },
+                            Modifier.padding(top = 12.dp).focusRequester(extrasFocus), Icons.Outlined.VideoLibrary)
+                    }
                 }
             }
             if (file != null) item { TechInfo(file) }
@@ -255,3 +293,21 @@ fun codecName(c: String?) = when (c) {
     "vc1" -> "VC-1"; null -> "?"; else -> c.uppercase()
 }
 
+/**
+ * The soft band behind a film's tagline, as [positions].size equal translucent layers (Android 11 can't blur).
+ * Where layers overlap their opacity adds up, so spacing them out shapes the fade: here so that the opacity
+ * follows a Gaussian, [PEAK] at the centre down to nothing at the edge, like a real blurred shadow.
+ */
+private object TaglineBand {
+    private const val STEPS = 48
+    private const val PEAK = 0.38f
+    private const val C = 4.5f // Gaussian width: exp(-C t²) is ~1% at the edge (t = 1)
+    /** Opacity of each layer: all of them together give [PEAK]. */
+    val alpha = 1f - (1f - PEAK).pow(1f / STEPS)
+    /** Each layer's reach, 0 (centre) to 1 (edge): layer k sits where the profile needs k + ½ layers. */
+    val positions = List(STEPS) { k ->
+        val e = exp(-C)
+        val f = (1f - (1f - alpha).pow(k + 0.5f)) / PEAK // wanted profile value, 0..1
+        sqrt(-ln(f * (1f - e) + e) / C)
+    }
+}
