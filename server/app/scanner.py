@@ -5,14 +5,36 @@ import logging
 import os
 import threading
 import time
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable, Iterable, Iterator, TypeVar
 
 from . import db, extras, naming, probe, store
 from .tmdb import TMDB, client as tmdb_client
 
 log = logging.getLogger("filmografo.scan")
 RETRY_UNMATCHED_S = 7 * 24 * 3600
+# ffprobe runs this many at a time. Measured on the NAS (4 cores, shared with Plex and Jellyfin): 2 halves the
+# time of a full scan's probing; 3 or 4 are no faster.
+PROBE_WORKERS = 2
+
+T = TypeVar("T")
+
+
+def probe_ahead(items: Iterable[T], path_of: Callable[[T], Path | None]) -> Iterator[tuple[T, Future | None]]:
+    """Yield the items in order, each with its ffprobe already running on a worker thread (None when path_of
+    says it needs no probe). Only a few run ahead of the consumer, which does all the database work."""
+    with ThreadPoolExecutor(PROBE_WORKERS, thread_name_prefix="probe") as ex:
+        window: deque[tuple[T, Future | None]] = deque()
+        for item in items:
+            path = path_of(item)
+            window.append((item, ex.submit(probe.run_ffprobe, path) if path is not None else None))
+            if len(window) > PROBE_WORKERS * 2:
+                yield window.popleft()
+        while window:
+            yield window.popleft()
 
 
 @dataclass
@@ -260,15 +282,18 @@ def _scan(full: bool, only: list[dict] | None = None) -> None:
     seen: set[str] = set()
     with db.connect() as con:
         known = {r["path"]: r for r in con.execute(
-            "SELECT f.id, f.path, f.size, f.mtime, f.item_id, f.info IS NOT NULL AS has_info, "
+            "SELECT f.id, f.path, f.size, f.mtime, f.item_id, f.missing, f.info IS NOT NULL AS has_info, "
             "i.tmdb_id, i.meta_at FROM file f LEFT JOIN item i ON i.id = f.item_id")}
+    # Decide first (stat only), so the files to probe can be probed ahead, a few at a time.
+    todo: list[tuple[str, Path, Path | None, os.stat_result, object, bool]] = []
+    back: list[int] = []  # unchanged files that were marked missing
     for kind, path, folder in work:
         spath = str(path)
         seen.add(spath)
-        status.files_seen += 1
         try:
             st = path.stat()
         except OSError as e:
+            status.files_seen += 1
             status.errors.append(f"{path.name}: {e}")
             continue
         row = known.get(spath)
@@ -276,11 +301,18 @@ def _scan(full: bool, only: list[dict] | None = None) -> None:
         retry_match = row is not None and row["item_id"] is not None and row["tmdb_id"] is None and tmdb.enabled and (
             row["meta_at"] is None or time.time() - row["meta_at"] > RETRY_UNMATCHED_S)
         if not (full or changed or retry_match or row["item_id"] is None):
-            with db.connect() as con:
-                con.execute("UPDATE file SET missing=0 WHERE id=?", (row["id"],))
+            status.files_seen += 1
+            if row["missing"]:
+                back.append(row["id"])
             continue
+        todo.append((kind, path, folder, st, row, full or changed))
+    if back:
+        with db.connect() as con:
+            con.executemany("UPDATE file SET missing=0 WHERE id=?", [(i,) for i in back])
+    for (kind, path, folder, st, row, probe_needed), probing in probe_ahead(todo, lambda t: t[1] if t[5] else None):
+        status.files_seen += 1
         try:
-            _process(kind, path, folder, st, row, probe_needed=full or changed, matcher=matcher)
+            _process(kind, path, folder, st, row, probe_needed=probe_needed, matcher=matcher, probing=probing)
         except Exception as e:
             log.exception("failed on %s", path)
             status.errors.append(f"{path.name}: {e}")
@@ -321,11 +353,13 @@ def _count_new(since: float) -> None:
 
 
 def _process(kind: str, path: Path, folder: Path | None, st: os.stat_result, row, probe_needed: bool,
-             matcher: Matcher) -> None:
+             matcher: Matcher, probing: Future | None = None) -> None:
+    """probing: this file's ffprobe, already started by probe_ahead."""
     info_json = None
     if probe_needed:
         status.files_probed += 1
-        info_json = db.dumps(probe.summarize(probe.run_ffprobe(path)))
+        data = probing.result() if probing is not None else probe.run_ffprobe(path)
+        info_json = db.dumps(probe.summarize(data))
     with db.connect() as con:
         matcher.con = con
         item_id = matcher.movie(path, folder) if kind == "movie" else matcher.episode(path, folder or path.parent)

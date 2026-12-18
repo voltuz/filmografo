@@ -98,6 +98,34 @@ def test_scan_reports_new_items(client):
     assert client.get("/api/scan").json()["new_movies"] == 0
 
 
+def test_file_that_comes_back_is_listed_again(client):
+    film = client.root / "movies" / "Cape Fear 1991.mkv"
+    film.rename(client.root / "away.mkv")
+    scanner.scan()
+    assert [m["title"] for m in client.get("/api/movies").json()] == ["Heat"]
+    (client.root / "away.mkv").rename(film)  # same size and time: not probed again, only listed again
+    scanner.scan()
+    assert scanner.status.files_probed == 0
+    assert len(client.get("/api/movies").json()) == 2
+
+
+def test_probe_failure_is_reported_and_the_scan_goes_on(client, monkeypatch):
+    from app import probe
+    ok = probe.run_ffprobe
+
+    def run(path):
+        if path.name.startswith("Ronin"):
+            raise RuntimeError("broken file")
+        return ok(path)
+    monkeypatch.setattr(probe, "run_ffprobe", run)
+    (client.root / "movies" / "Ronin 1998.mkv").write_bytes(b"r" * 1000)
+    (client.root / "movies" / "Thief 1981.mkv").write_bytes(b"t" * 1000)
+    scanner.scan()
+    assert scanner.status.errors == ["Ronin 1998.mkv: broken file"]
+    assert scanner.status.files_seen == scanner.status.files_total
+    assert "Thief" in {m["title"] for m in client.get("/api/movies").json()}
+
+
 def test_missing_root_does_not_hide_library(client):
     # The film folder goes offline (share unmounted, NAS still booting): its titles must stay.
     movies = next(lib for lib in store.libraries() if lib["kind"] == "movies")

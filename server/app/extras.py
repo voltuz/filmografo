@@ -103,17 +103,29 @@ class Context:
 
 def scan(ctx: Context, work: list[tuple[Path, list[Path]]], full: bool, status) -> set[str]:
     """Probe new and changed extras, title them and match their groups to films. Returns the paths seen."""
+    from .scanner import probe_ahead
     seen: set[str] = set()
     with db.connect() as con:
         known = {r["path"]: r for r in con.execute(
-            "SELECT id, path, size, mtime, info IS NOT NULL AS has_info FROM extra")}
+            "SELECT id, path, group_path, section, size, mtime, missing, info IS NOT NULL AS has_info FROM extra")}
+
+    def to_probe(path: Path) -> Path | None:
+        try:
+            st = path.stat()
+        except OSError:
+            return None  # _store_file reports it
+        return path if full or _changed(known.get(str(path)), st) else None
+
+    # One stream over every group, in order: the next files' probes run while this one is stored.
+    probes = probe_ahead([p for _, files in work for p in files], to_probe)
     for group, files in work:
         changed = full
         for path in files:
+            _, probing = next(probes)
             status.files_seen += 1
             seen.add(str(path))
             try:
-                changed = _store_file(path, group, known.get(str(path)), full, status) or changed
+                changed = _store_file(path, group, known.get(str(path)), full, status, probing) or changed
             except Exception as e:
                 log.exception("failed on %s", path)
                 status.errors.append(f"{path.name}: {e}")
@@ -125,19 +137,26 @@ def scan(ctx: Context, work: list[tuple[Path, list[Path]]], full: bool, status) 
         except Exception as e:
             log.exception("failed on %s", group)
             status.errors.append(f"{group.name}: {e}")
+    probes.close()  # every item was taken: this only shuts the workers down
     return seen
 
 
-def _store_file(path: Path, group: Path, row, full: bool, status) -> bool:
-    """Record one file, probing it if it is new or changed. True if it was."""
+def _changed(row, st: os.stat_result) -> bool:
+    return row is None or row["size"] != st.st_size or abs(row["mtime"] - st.st_mtime) > 1 or not row["has_info"]
+
+
+def _store_file(path: Path, group: Path, row, full: bool, status, probing=None) -> bool:
+    """Record one file, probing it if it is new or changed. True if it was. probing: its ffprobe, already started."""
     st = path.stat()
-    changed = row is None or row["size"] != st.st_size or abs(row["mtime"] - st.st_mtime) > 1 or not row["has_info"]
+    changed = _changed(row, st)
     section = path.parent.relative_to(group).as_posix()
     section = "" if section == "." else section
+    if not (full or changed) and row["group_path"] == str(group) and row["section"] == section and not row["missing"]:
+        return False  # nothing to write
     info_json = None
     if full or changed:
         status.files_probed += 1
-        data = probe.run_ffprobe(path)
+        data = probing.result() if probing is not None else probe.run_ffprobe(path)
         info = probe.summarize(data)
         tags = {k.lower(): v for k, v in ((data.get("format") or {}).get("tags") or {}).items()}
         info["disc_title"] = tags.get("title")  # MakeMKV writes the disc's name here

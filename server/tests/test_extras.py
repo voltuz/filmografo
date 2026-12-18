@@ -144,6 +144,26 @@ def test_panel_renames_hides_and_assigns(bonus):
     assert bonus.put("/api/admin/extras/assign", json={"path": other["path"], "item_id": show["id"]}).status_code == 404
 
 
+def test_extra_that_comes_back_or_moves(bonus):
+    heat = _movie(bonus, "Heat")
+    clip = bonus.bonus / "Heat" / "extra" / "Heat - Disc 2_t05.mkv"
+    clip.rename(bonus.root / "away.mkv")
+    scanner.scan()
+    assert bonus.get(f"/api/items/{heat['id']}").json()["extras_count"] == 2
+    (bonus.root / "away.mkv").rename(clip)  # unchanged: listed again without a new probe
+    scanner.scan()
+    assert scanner.status.files_probed == 0
+    assert [s["title"] for s in _extras(bonus, "Heat")["sections"]] == ["Heat", "Heat › extra"]
+    # A pack left with one subfolder is one group: its files keep their paths but change group and section.
+    pack = bonus.bonus / "Pack of Appendices"
+    (pack / "2. Not In The Library").rename(bonus.root / "away")
+    scanner.scan()
+    assert scanner.status.files_probed == 0
+    g = _groups(bonus)["Pack of Appendices"]
+    assert sorted((c["section"], c["name"]) for c in g["clips"]) == [
+        ("1. Cape Fear", "1. title_t01.mkv"), ("1. Cape Fear", "3. Making Of.mkv")]
+
+
 def test_deleted_files_and_removed_folder(bonus):
     heat = _movie(bonus, "Heat")
     clip = _extras(bonus, "Heat")["sections"][1]["items"][0]

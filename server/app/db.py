@@ -160,12 +160,20 @@ WATCHLIST_ID = 1
 WATCHLIST_NAME = "Da vedere"
 
 _db_path: Path | None = None
+# Held open for the life of the process. Without it every short-lived connection is the last one, and closing
+# the last connection checkpoints and deletes the WAL, so the next write recreates it and syncs its header:
+# about 150 ms per connection on the NAS's btrfs volume (a scan of 360 unchanged files took 45 s, now 0.4 s).
+_keeper: sqlite3.Connection | None = None
 
 
 def init(path: Path) -> None:
-    global _db_path
+    global _db_path, _keeper
     path.parent.mkdir(parents=True, exist_ok=True)
+    if _keeper is not None:
+        _keeper.close()
     _db_path = path
+    _keeper = sqlite3.connect(path, check_same_thread=False)
+    _keeper.execute("PRAGMA journal_mode = WAL")  # stored in the file: every later connection uses it
     with connect() as con:
         con.executescript(SCHEMA)
         cols = {r["name"] for r in con.execute("PRAGMA table_info(item)")}
@@ -192,7 +200,9 @@ def connect() -> Iterator[sqlite3.Connection]:
     con = sqlite3.connect(_db_path, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
-    con.execute("PRAGMA journal_mode = WAL")
+    # In WAL mode NORMAL syncs at checkpoints, not on every commit. The database stays consistent; a power cut
+    # can lose the last few seconds of writes (a resume point), never corrupt it.
+    con.execute("PRAGMA synchronous = NORMAL")
     try:
         yield con
         con.commit()
