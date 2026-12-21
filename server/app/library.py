@@ -211,12 +211,14 @@ def continue_watching(con, limit: int = 20) -> list[dict]:
                 continue
             shows_done.add(r["parent_id"])
         out.append((r["touched"], c))
-    # Shows where the last thing watched was finished: offer the next episode.
+    # Shows where the last thing watched was finished: offer the next episode (unless taken out of the row
+    # since: see reset_progress).
     recent = con.execute(
-        "SELECT e.parent_id AS sid, MAX(p.watched_at) AS t FROM progress p JOIN item e ON e.id = p.item_id "
+        "SELECT e.parent_id AS sid, MAX(p.watched_at) AS t, h.hidden_at AS hidden FROM progress p "
+        "JOIN item e ON e.id = p.item_id LEFT JOIN continue_hidden h ON h.show_id = e.parent_id "
         "WHERE e.type='episode' AND p.watched=1 GROUP BY e.parent_id ORDER BY t DESC LIMIT 20").fetchall()
     for r in recent:
-        if r["sid"] in shows_done:
+        if r["sid"] in shows_done or (r["hidden"] is not None and r["hidden"] >= (r["t"] or 0)):
             continue
         nxt = next_up(con, r["sid"])
         if nxt and not nxt["watched"]:
@@ -454,6 +456,20 @@ def save_progress(con, item_id: int, position_ms: int, duration_ms: int, file_id
         "sub=COALESCE(excluded.sub, progress.sub)",
         (item_id, 0 if watched else position_ms, duration_ms, int(watched), now if watched else None, now, file_id, audio, sub))
     return {"watched": watched}
+
+
+def reset_progress(con, item_id: int) -> None:
+    """
+    "Resetta avanzamento" on the TV: the resume point goes back to 0 (the audio/subtitle choices stay), which
+    takes a film out of "Continua a guardare". An episode's series would come straight back as its next episode,
+    so the series is kept out of the row too, until one of its episodes is watched again.
+    """
+    now = time.time()
+    con.execute("UPDATE progress SET position_ms=0, updated_at=? WHERE item_id=?", (now, item_id))
+    r = con.execute("SELECT type, parent_id FROM item WHERE id=?", (item_id,)).fetchone()
+    if r and r["type"] == "episode" and r["parent_id"] is not None:
+        con.execute("INSERT INTO continue_hidden(show_id, hidden_at) VALUES (?,?) "
+                    "ON CONFLICT(show_id) DO UPDATE SET hidden_at=excluded.hidden_at", (r["parent_id"], now))
 
 
 def set_watched(con, item_id: int, watched: bool) -> int:

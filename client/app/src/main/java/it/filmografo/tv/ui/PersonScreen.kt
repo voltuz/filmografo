@@ -90,17 +90,19 @@ fun PeopleRow(
     // and glows, and a scroll that stops right at its edge would cut that off.
     val wholeRow = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val entry = rememberRowEntry(list)
     Column(modifier.bringIntoViewRequester(wholeRow)
         .onFocusChanged { if (it.hasFocus) scope.launch { wholeRow.bringIntoView() } }
         .padding(top = 8.dp)) {
         SectionTitle(title)
         // Edge to edge, so the first and last circles have room to lift and glow.
-        RowScrolling { LazyRow(Modifier.bleed(56.dp).rowFocus(), horizontalArrangement = Arrangement.spacedBy(18.dp),
+        RowScrolling { LazyRow(Modifier.bleed(56.dp).rowFocus(entry), state = list, horizontalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 56.dp, vertical = 20.dp)) {
-            itemsIndexed(people) { i, p ->
+            itemsIndexed(people, key = { i, _ -> rowKey * 1000L + i }) { i, p ->
                 val key = rowKey * 1000L + i
                 Tile({ onOpen(key); nav.person(p.id, p.name) },
-                    Modifier.width(112.dp).let { if (key == restoreKey) it.focusRequester(restore) else it },
+                    entry.item(key).width(112.dp).let { if (key == restoreKey) it.focusRequester(restore) else it },
                     focusedScale = 1.04f, container = Color.Transparent) {
                     Column(Modifier.fillMaxWidth().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Portrait(p.name, p.profile, 92.dp)

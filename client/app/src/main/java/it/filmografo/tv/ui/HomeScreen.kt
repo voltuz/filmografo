@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,7 +41,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +61,10 @@ import it.filmografo.tv.data.Card
 @Composable
 fun HomeScreen(nav: Nav) {
     val tick = rememberRefreshTick()
-    val state = load(tick, LibraryRefresh.generation, cacheKey = "home") { Graph.api.home() }
+    /** Bumped after a title is taken out of "Continua a guardare" from the long-press menu. */
+    var reload by remember { mutableIntStateOf(0) }
+    val state = load(tick, reload, LibraryRefresh.generation, cacheKey = "home") { Graph.api.home() }
+    val scope = rememberCoroutineScope()
     var focused by remember { mutableStateOf<Card?>(null) }
     /** The row holding focus: below the first one the hero shrinks, to leave the row room to show whole. */
     var focusedRow by remember { mutableStateOf<String?>(null) }
@@ -88,7 +95,8 @@ fun HomeScreen(nav: Nav) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.padding(top = LocalTopInset.current).height(heroHeight)) {
                     Hero(hero, compact)
-                    // Up from the first row lands here, then on the tab bar.
+                    // Up from the first row lands here, then on the tab bar. Down goes back to the card you left in
+                    // the first row (see RowEntry), not the one nearest the button, at the far right.
                     RefreshButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 56.dp))
                 }
                 VerticalScrolling(rowsScroll) { LazyColumn(
@@ -103,7 +111,8 @@ fun HomeScreen(nav: Nav) {
                             // Same film can sit in several rows: remember row + card.
                             focusFor = { c, first -> memory.requesterFor(rowKey(row.id, c.id), first && row == home.rows.first()) },
                             onFocus = { focused = it; focusedRow = row.id; memory.id = rowKey(row.id, it.id) },
-                            onLongClick = { c -> if (c.positionMs > 0 && !c.watched) menuFor = c },
+                            // Started titles, and every card of "Continua a guardare" (a series' next episode can be unstarted).
+                            onLongClick = { c -> if (!c.watched && (c.positionMs > 0 || row.kind == "continue")) menuFor = c },
                             posterWidth = 140.dp,
                             onClick = { c ->
                                 // "Continua a guardare" goes straight to the player.
@@ -119,16 +128,28 @@ fun HomeScreen(nav: Nav) {
         RestoreFocus(memory, key = home)
     }
     menuFor?.let { c ->
-        PlayMenu(c, nav, onDismiss = { menuFor = null })
+        PlayMenu(c, nav, onDismiss = { menuFor = null }, onRemove = {
+            // The card goes away: focus its neighbour in the same row (the next one, else the one before).
+            val home = (state as? Load.Ok)?.value
+            val row = home?.rows?.firstOrNull { r -> r.id == focusedRow }
+            val i = row?.items?.indexOfFirst { it.id == c.id } ?: -1
+            val neighbour = row?.items?.getOrNull(i + 1) ?: row?.items?.getOrNull(i - 1)
+            if (row != null && neighbour != null) memory.id = rowKey(row.id, neighbour.id)
+            scope.launch {
+                runCatching { Graph.api.resetProgress(c.id) }
+                reload++
+            }
+        })
     }
 }
 
 /**
- * Long press on a started title: resume, start over, or open its page. OK is still held when this opens, so its
- * repeats and its release are ignored until a fresh press: otherwise letting go would pick the first row.
+ * Long press on a started title, or on any card of "Continua a guardare": resume, start over, open its page, reset.
+ * OK is still held when this opens, so its repeats and its release are ignored until a fresh press: otherwise
+ * letting go would pick the first row.
  */
 @Composable
-private fun PlayMenu(card: Card, nav: Nav, onDismiss: () -> Unit) {
+private fun PlayMenu(card: Card, nav: Nav, onDismiss: () -> Unit, onRemove: () -> Unit) {
     fun run(action: () -> Unit) { onDismiss(); action() }
     val first = remember { FocusRequester() }
     var armed by remember { mutableStateOf(false) }
@@ -147,11 +168,18 @@ private fun PlayMenu(card: Card, nav: Nav, onDismiss: () -> Unit) {
             if (card.isEpisode) Text("${card.episodeCode} · ${card.title}", color = pal.muted, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(4.dp))
-            MenuRow(Lang.s.resumeFrom(formatTime(card.positionMs)), Icons.Default.PlayArrow, Modifier.focusRequester(first)) {
+            val started = card.positionMs > 0
+            MenuRow(if (started) Lang.s.resumeFrom(formatTime(card.positionMs)) else Lang.s.play, Icons.Default.PlayArrow,
+                Modifier.focusRequester(first)) {
                 run { nav.play(card.id) }
             }
-            MenuRow(Lang.s.fromStart, Icons.Outlined.Replay) { run { nav.play(card.id, fromStart = true) } }
+            if (started) MenuRow(Lang.s.fromStart, Icons.Outlined.Replay) { run { nav.play(card.id, fromStart = true) } }
             MenuRow(Lang.s.details, Icons.Outlined.Info) { run { nav.open(card) } }
+            // Back to 0 and out of "Continua a guardare" (an episode's series too, until you watch on: server side).
+            // A series' unstarted next episode has nothing to reset: the same call only takes the series out.
+            MenuRow(if (started) Lang.s.resetProgress else Lang.s.removeFromContinue, Icons.Outlined.RemoveCircleOutline) {
+                run(onRemove)
+            }
         }
     }
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; tryFocus(first) }

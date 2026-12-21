@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,14 +77,16 @@ internal fun gridPadding() = PaddingValues(start = 56.dp, end = 56.dp, bottom = 
 @Composable
 fun PosterGrid(cards: List<CardData>, nav: Nav, header: @Composable () -> Unit = {}) {
     val memory = rememberFocusMemory()
+    val grid = rememberLazyGridState()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
+        state = grid,
         contentPadding = gridPadding(),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.downInto { memory.entryIn(grid) }) { header() } }
         if (cards.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(Lang.s.nothingToShow, color = pal.muted, modifier = Modifier.padding(top = 40.dp))
@@ -163,15 +166,19 @@ fun CollectionsScreen(nav: Nav) {
     Loaded(load(LibraryRefresh.generation, cacheKey = "collections") { Graph.api.collections() }) { cols ->
         // Back from a collection lands on the tile you opened (collection ids are strings: remember their hash).
         val memory = rememberFocusMemory()
+        val grid = rememberLazyGridState()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
+            state = grid,
             contentPadding = gridPadding(),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                GridHeader(Lang.s.tabCollections, Lang.s.collectionsSubtitle) { Spacer(Modifier.weight(1f)); RefreshButton() }
+                Box(Modifier.downInto { memory.entryIn(grid, keyOf = { (it as? String)?.hashCode()?.toLong() }) }) {
+                    GridHeader(Lang.s.tabCollections, Lang.s.collectionsSubtitle) { Spacer(Modifier.weight(1f)); RefreshButton() }
+                }
             }
             items(cols, key = { it.id }) { c ->
                 Column {
@@ -224,8 +231,10 @@ fun ListsScreen(nav: Nav) {
     var newName by remember { mutableStateOf("") }
     Loaded(load(tick, reload, cacheKey = "lists") { Graph.api.lists() }) { lists ->
         val memory = rememberFocusMemory()
+        val grid = rememberLazyGridState()
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
+            state = grid,
             contentPadding = gridPadding(),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -247,7 +256,9 @@ fun ListsScreen(nav: Nav) {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                // Up from here returns to the list you came down from, if it is on screen.
+                Row(Modifier.padding(top = 18.dp).upInto { memory.entryIn(grid, orFirst = false) },
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val create = {
                         val n = newName.trim()
@@ -286,6 +297,9 @@ fun SearchScreen(nav: Nav) {
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<CardData>>(emptyList()) }
     val field = remember { FocusRequester() }
+    val memory = rememberFocusMemory()
+    val grid = rememberLazyGridState()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(query) {
         if (query.isBlank()) { results = emptyList(); return@LaunchedEffect }
         delay(300)
@@ -293,23 +307,29 @@ fun SearchScreen(nav: Nav) {
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
+        state = grid,
         contentPadding = gridPadding(),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(top = 8.dp)) {
+            // Down (or Done on the keyboard) goes to the result you were on, else the first one.
+            Column(Modifier.padding(top = 8.dp).downInto { memory.entryIn(grid) }) {
                 Text(Lang.s.tabSearch, style = MaterialTheme.typography.headlineLarge, color = pal.text)
                 Spacer(Modifier.height(14.dp))
                 TvTextField(query, { query = it }, Lang.s.searchHint, Modifier.width(640.dp).focusRequester(field),
+                    onDone = { if (!tryFocus(memory.entryIn(grid))) focusManager.moveFocus(FocusDirection.Down) },
                     leading = { Icon(Icons.Outlined.Search, null, tint = pal.muted, modifier = Modifier.size(22.dp)) })
                 if (query.isNotBlank() && results.isEmpty()) {
                     Text(Lang.s.noResults(query), color = pal.muted, modifier = Modifier.padding(top = 18.dp))
                 }
             }
         }
-        items(results, key = { it.id }) { c -> PosterCard(c, { nav.open(c) }) }
+        items(results, key = { it.id }) { c ->
+            PosterCard(c, { nav.open(c) }, focusRequester = memory.requesterFor(c.id, c == results.first()),
+                onFocus = { memory.id = it.id })
+        }
     }
     RequestFocusOnce(field)
 }

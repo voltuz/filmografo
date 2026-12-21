@@ -99,6 +99,8 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
         mutableIntStateOf(d.files.indexOfFirst { it.id == d.resume?.fileId }.coerceAtLeast(0))
     }
     var pickVersion by remember { mutableStateOf(false) }
+    // Up into the buttons (from Extras, the saga or the crew) returns to the one you left, not the nearest.
+    val buttons = rememberRowEntry()
     val file = d.files.getOrNull(fileIndex)
     val resumeMs = d.resume?.positionMs ?: 0L
 
@@ -166,15 +168,16 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                             modifier = Modifier.widthIn(max = 820.dp), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 24.dp)
-                        .onFocusChanged { if (it.hasFocus) { personKey = FocusMemory.NONE; fromExtras = false } }) {
+                        .onFocusChanged { if (it.hasFocus) { personKey = FocusMemory.NONE; fromExtras = false } }.rowEntry(buttons)) {
                         if (file == null) {
                             Text(Lang.s.fileUnavailable, color = pal.muted)
                         } else {
                             PillButton(if (resumeMs > 0) Lang.s.resumeFrom(formatTime(resumeMs)) else Lang.s.play,
-                                { nav.play(d.id, file.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
-                            if (resumeMs > 0) PillButton(Lang.s.fromStart, { nav.play(d.id, file.id, fromStart = true) }, icon = Icons.Outlined.Replay)
+                                { nav.play(d.id, file.id) }, buttons.item("play").focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
+                            if (resumeMs > 0) PillButton(Lang.s.fromStart, { nav.play(d.id, file.id, fromStart = true) }, buttons.item("start"),
+                                icon = Icons.Outlined.Replay)
                             if (d.files.size > 1) PillButton(file.edition ?: Lang.s.version(fileIndex + 1), { pickVersion = true },
-                                icon = Icons.Outlined.Layers)
+                                buttons.item("version"), icon = Icons.Outlined.Layers)
                         }
                         PillButton(if (d.inWatchlist) Lang.s.inWatchlist else Lang.s.addToWatchlist, {
                             scope.launch {
@@ -184,11 +187,12 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
                                 }
                                 onChanged()
                             }
-                        }, icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
+                        }, buttons.item("watchlist"), icon = if (d.inWatchlist) Icons.Default.Check else Icons.Default.Add, selected = d.inWatchlist)
                         PillButton(if (d.watched) Lang.s.watched else Lang.s.markWatched, {
                             scope.launch { runCatching { Graph.api.setWatched(d.id, !d.watched) }; onChanged() }
-                        }, icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
-                        if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) }, icon = Icons.Outlined.Tv)
+                        }, buttons.item("watched"), icon = if (d.watched) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = d.watched)
+                        if (d.type == "episode" && d.showId != null) PillButton(Lang.s.series, { nav.show(d.showId) },
+                            buttons.item("series"), icon = Icons.Outlined.Tv)
                     }
                     // On a line of its own: the row above can already fill the screen (resume time, version, watchlist).
                     if (d.extrasCount > 0) {

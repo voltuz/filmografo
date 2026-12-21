@@ -267,6 +267,15 @@ def progress(item_id: int, body: ProgressIn):
                                      body.file_id, body.audio, body.sub)
 
 
+@app.post("/api/progress/{item_id}/reset", dependencies=[api])
+def reset_progress(item_id: int):
+    with db.connect() as con:
+        if not con.execute("SELECT 1 FROM item WHERE id=? AND type IN ('movie','episode')", (item_id,)).fetchone():
+            raise HTTPException(404, t("non trovato"))
+        library.reset_progress(con, item_id)
+    return {"ok": True}
+
+
 @app.put("/api/extras/{extra_id}/progress", dependencies=[api])
 def extra_progress(extra_id: int, body: ProgressIn):
     with db.connect() as con:

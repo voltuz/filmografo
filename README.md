@@ -362,7 +362,7 @@ All endpoints need `Authorization: Bearer <FILMOGRAFO_TOKEN>` except `/api/ping`
 | `GET /api/stream/{file_id}` | **original file bytes** (HTTP Range) |
 | `GET /api/subs/{id}`, `GET /api/img/{kind}/{path}` | external subtitles (sidecar, downloaded, uploaded), cached TMDB images |
 | `GET /api/files/{file_id}/subs/search[?langs=ita,eng&q=]` · `POST /api/files/{file_id}/subs/download` | search OpenSubtitles / SubDL; download one result (`{provider, ref, lang, forced, sdh, label}`) |
-| `PUT /api/progress/{id}`, `POST /api/watched/{id}` | playback state |
+| `PUT /api/progress/{id}`, `POST /api/progress/{id}/reset`, `POST /api/watched/{id}` | playback state (reset: back to 0 and out of "Continua a guardare") |
 | `GET /api/items/{id}/extras` · `GET /api/extras/{id}` · `GET /api/extras/{id}/stream` · `PUT /api/extras/{id}/progress` | a film's bonus content in sections; one clip (shaped like a title's details); its original bytes; its playback state |
 | `GET /api/collections`, `GET /api/collections/{id}` | collections |
 | `GET/POST /api/lists`, `PUT/DELETE /api/lists/{id}/items/{item}` | lists (1 = *Da vedere*) |

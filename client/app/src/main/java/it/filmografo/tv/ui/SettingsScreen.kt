@@ -116,17 +116,19 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
 
         // Each language is named in itself, so it can be found whatever the current one is.
         Group(s.language) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Italiano", { Lang.set("it") }, Modifier.focusRequester(first), selected = Lang.code == "it")
-                PillButton("English", { Lang.set("en") }, selected = Lang.code == "en")
+            val langs = choiceEntry(Lang.code)
+            Row(Modifier.rowEntry(langs), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Italiano", { Lang.set("it") }, langs.item("it").focusRequester(first), selected = Lang.code == "it")
+                PillButton("English", { Lang.set("en") }, langs.item("en"), selected = Lang.code == "en")
             }
         }
 
         Group(s.appearance) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val themes = choiceEntry(ThemeState.id)
+            Row(Modifier.rowEntry(themes), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Palettes.forEach { t ->
                     val selected = ThemeState.id == t.id
-                    Tile({ ThemeState.set(t.id) }, Modifier.width(300.dp).height(110.dp),
+                    Tile({ ThemeState.set(t.id) }, themes.item(t.id).width(300.dp).height(110.dp),
                         focusedScale = 1.04f, container = t.bg) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Swatches(t)
@@ -154,9 +156,10 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
             }
             Text(s.subtitleSize, color = pal.text, style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val sizes = choiceEntry(subScale)
+            Row(Modifier.rowEntry(sizes), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(0.8f to s.subSmall, 1f to s.subNormal, 1.25f to s.subLarge, 1.5f to s.subHuge).forEach { (v, l) ->
-                    PillButton(l, { subScale = v; p.subtitleScale = v }, selected = subScale == v)
+                    PillButton(l, { subScale = v; p.subtitleScale = v }, sizes.item(v), selected = subScale == v)
                 }
             }
             // The languages last picked by hand in the player: the next titles start with them.
@@ -215,6 +218,13 @@ private fun SettingsBody(scroll: androidx.compose.foundation.ScrollState, onRese
     RequestFocusOnce(first)
 }
 
+/**
+ * A row of choices: Up/Down into it lands on the selected one. The focus search took the pill nearest the
+ * element above or below, which under a full-width setting was the last pill.
+ */
+@Composable
+private fun choiceEntry(selected: Any): RowEntry = rememberRowEntry().also { it.preferred = selected }
+
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().background(pal.surface, CardShape).padding(horizontal = 26.dp, vertical = 22.dp),
@@ -232,8 +242,9 @@ private fun SkipChoice(title: String, subtitle: String, value: Int, onPick: (Int
         Text(title, color = pal.text, style = MaterialTheme.typography.titleMedium)
         Text(subtitle, color = pal.muted, style = MaterialTheme.typography.bodyMedium)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        skipSteps.forEach { s -> PillButton("$s s", { onPick(s) }, selected = value == s) }
+    val steps = choiceEntry(value)
+    Row(Modifier.rowEntry(steps), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        skipSteps.forEach { s -> PillButton("$s s", { onPick(s) }, steps.item(s), selected = value == s) }
     }
 }
 

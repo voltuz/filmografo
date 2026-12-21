@@ -224,6 +224,10 @@ interface Strings {
     val chooseSubLanguage: String
     /** Home long-press menu: open the title's page. */
     val details: String
+    /** Home long-press menu: clear the resume point, which takes the title out of "Continua a guardare". */
+    val resetProgress: String
+    /** Same menu, on a series' next episode not started yet: takes the series out of "Continua a guardare". */
+    val removeFromContinue: String
     val crew: String
     val roleDirector: String
     val roleWriter: String
@@ -458,6 +462,8 @@ object It : Strings {
     override val autoSearchLanguagesChoice = "Automatica (italiano e inglese)"
     override val chooseSubLanguage = "Lingua dei sottotitoli"
     override val details = "Scheda"
+    override val resetProgress = "Resetta avanzamento"
+    override val removeFromContinue = "Rimuovi da Continua a guardare"
     override val crew = "Regia e troupe"
     override val roleDirector = "Regia"
     override val roleWriter = "Sceneggiatura"
@@ -691,6 +697,8 @@ object En : Strings {
     override val autoSearchLanguagesChoice = "Automatic (English)"
     override val chooseSubLanguage = "Subtitle language"
     override val details = "Details"
+    override val resetProgress = "Reset progress"
+    override val removeFromContinue = "Remove from Continue watching"
     override val crew = "Director & crew"
     override val roleDirector = "Director"
     override val roleWriter = "Screenplay"

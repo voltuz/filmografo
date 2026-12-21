@@ -180,6 +180,9 @@ class Api(private val prefs: Prefs) {
     suspend fun progress(itemId: Long, body: ProgressBody): ProgressResult =
         json.decodeFromString(call("PUT", "/api/progress/$itemId", jsonBody(json.encodeToString(ProgressBody.serializer(), body))))
 
+    /** Resume point back to 0; takes the title (an episode: its series) out of "Continua a guardare". Server 1.5.2+. */
+    suspend fun resetProgress(itemId: Long) { call("POST", "/api/progress/$itemId/reset", jsonBody("{}")) }
+
     suspend fun extras(itemId: Long): Extras = get("/api/items/$itemId/extras")
     /** A bonus clip, as a [Detail] of type "extra" with its one file. */
     suspend fun extra(id: Long): Detail = get("/api/extras/$id")

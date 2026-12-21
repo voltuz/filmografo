@@ -49,6 +49,46 @@ def test_progress_continue_and_watched(client):
     assert "continue" not in rows
 
 
+def test_reset_progress_takes_a_film_out_of_continue(client):
+    heat = next(m for m in client.get("/api/movies").json() if m["title"] == "Heat")
+    client.put(f"/api/progress/{heat['id']}", json={"position_ms": 600_000, "duration_ms": 6_000_000, "audio": "eng"})
+    assert client.post(f"/api/progress/{heat['id']}/reset").json() == {"ok": True}
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert "continue" not in rows
+    assert client.get(f"/api/items/{heat['id']}").json()["resume"]["position_ms"] == 0
+
+
+def test_reset_progress_keeps_the_series_out_until_watched_again(client):
+    show = client.get("/api/shows").json()[0]
+    eps = client.get(f"/api/shows/{show['id']}/seasons/1").json()
+    client.post(f"/api/watched/{eps[0]['id']}", json={"watched": True})
+    client.put(f"/api/progress/{eps[1]['id']}", json={"position_ms": 600_000, "duration_ms": 3_000_000})
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert [c["id"] for c in rows["continue"]["items"]] == [eps[1]["id"]]
+
+    client.post(f"/api/progress/{eps[1]['id']}/reset")
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert "continue" not in rows  # not even as the next episode
+    assert client.get(f"/api/items/{show['id']}").json()["next_up"]["episode"] == 2  # the show page still offers it
+
+    # Watching on brings it back.
+    client.put(f"/api/progress/{eps[1]['id']}", json={"position_ms": 2_900_000, "duration_ms": 3_000_000})
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert rows["continue"]["items"][0]["episode"] == 3
+
+
+def test_reset_on_an_unstarted_next_episode_takes_the_series_out(client):
+    show = client.get("/api/shows").json()[0]
+    eps = client.get(f"/api/shows/{show['id']}/seasons/1").json()
+    client.post(f"/api/watched/{eps[0]['id']}", json={"watched": True})
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert rows["continue"]["items"][0]["id"] == eps[1]["id"]  # the next episode, not started
+    client.post(f"/api/progress/{eps[1]['id']}/reset")
+    rows = {r["id"]: r for r in client.get("/api/home").json()["rows"]}
+    assert "continue" not in rows
+    assert client.get(f"/api/items/{eps[0]['id']}").json()["watched"]  # what was watched stays watched
+
+
 def test_shows_next_episode_and_up_next(client):
     show = client.get("/api/shows").json()[0]
     assert show["episode_count"] == 3

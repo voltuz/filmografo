@@ -75,6 +75,13 @@ CREATE TABLE IF NOT EXISTS progress(
     sub         TEXT
 );
 
+-- Series taken out of "Continua a guardare" from the TV (server 1.5.2): their next episode stays out of the row
+-- until an episode of theirs is watched after hidden_at. An episode started again shows up as usual.
+CREATE TABLE IF NOT EXISTS continue_hidden(
+    show_id   INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    hidden_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS list(
     id         INTEGER PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE,

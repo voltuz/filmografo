@@ -48,6 +48,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
@@ -304,18 +309,104 @@ val PillShape = RoundedCornerShape(50)
 private fun Modifier.optFocus(fr: FocusRequester?) = if (fr != null) focusRequester(fr) else this
 
 /**
- * For rows and grids of cards: Left/Right never leave the container (otherwise the last card of a row
- * jumps up to the tab bar). The exit rule must sit directly on its own focus group to take effect.
+ * For rows of cards: Left/Right never leave the container (otherwise the last card of a row jumps up to the tab
+ * bar), and coming in from above or below follows [entry]. The rules must sit directly on their own focus group to
+ * take effect.
  */
-fun Modifier.rowFocus(): Modifier = this
+fun Modifier.rowFocus(entry: RowEntry? = null): Modifier = this
     .focusProperties {
         onExit = {
             if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) {
                 cancelFocusChange()
             }
         }
+        onEnter = { if (entry != null && requestedFocusDirection.isVertical()) entry.enter() }
     }
     .focusGroup()
+
+/** For a row of buttons or choices (not a lazy row of cards): coming in from above or below follows [entry]. */
+fun Modifier.rowEntry(entry: RowEntry): Modifier = this
+    .focusProperties { onEnter = { if (requestedFocusDirection.isVertical()) entry.enter() } }
+    .focusGroup()
+
+private fun FocusDirection.isVertical() = this == FocusDirection.Up || this == FocusDirection.Down
+
+/**
+ * Where focus lands when it comes into a row from above or below. Left to the focus search, it goes to whatever
+ * sits nearest the element it came from, which can be far along the row: Down from Home's Aggiorna (top right)
+ * picked the last card on screen in "Continua a guardare", and Down from a full-width setting picked the last pill
+ * of the choices under it. With an entry it lands on [preferred] (in a row of choices, the selected one), else on
+ * the item you were last on in the row, if it is still on screen, else on the first item on screen.
+ *
+ * Each item carries [item] with its key; for a lazy row, the same key as the row's own items, and pass its [list].
+ * Keys must be saveable (Long, Int, String...): see [rememberRowEntry].
+ */
+class RowEntry(
+    private val list: androidx.compose.foundation.lazy.LazyListState?,
+    private val saved: androidx.compose.runtime.MutableState<Any?>,
+) {
+    private val requesters = HashMap<Any, FocusRequester>()
+    private var last: Any?
+        get() = saved.value
+        set(v) { saved.value = v }
+    /** Key of the item to land on whatever happened before, if it is there (the selected choice). */
+    var preferred: Any? = null
+
+    fun item(key: Any): Modifier = Modifier.focusRequester(requesters.getOrPut(key) { FocusRequester() })
+        .onFocusChanged { if (it.hasFocus) last = key }
+
+    /** Called on entering the row: true if it moved focus to the item it chose. */
+    fun enter(): Boolean {
+        preferred?.let { if (tryFocus(requesters[it])) return true }
+        val info = list?.layoutInfo
+        last?.let { k ->
+            if ((info == null || info.visibleItemsInfo.any { it.key == k }) && tryFocus(requesters[k])) return true
+        }
+        if (info == null) return false
+        // First item whose start is on screen (the row's padding is on screen too).
+        val first = info.visibleItemsInfo.firstOrNull { it.offset >= info.viewportStartOffset }
+            ?: info.visibleItemsInfo.firstOrNull()
+        return tryFocus(first?.let { requesters[it.key] })
+    }
+}
+
+/**
+ * The item you were last on is saved state: Home's rows leave the list's composition when the hero grows back
+ * (Up to the first row pushes the second off screen), and a plain remember forgot it while the row kept its scroll.
+ */
+@Composable
+fun rememberRowEntry(list: androidx.compose.foundation.lazy.LazyListState? = null): RowEntry {
+    val saved = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<Any?>(null) }
+    return remember(list, saved) { RowEntry(list, saved) }
+}
+
+/**
+ * Down from a grid's header (sort buttons, Aggiorna, the search field) lands on the card you were last on if it is
+ * on screen, else on the first card: the focus search took the card nearest the button, so Down from Aggiorna at
+ * the top right went to the last card of the first row. [target] gives the requester; null or not on screen = the
+ * usual search.
+ */
+fun Modifier.downInto(target: () -> FocusRequester?): Modifier = onPreviewKeyEvent { e ->
+    e.key == Key.DirectionDown && e.type == KeyEventType.KeyDown && tryFocus(target())
+}
+
+/** Up from the controls under a grid (Liste: new list) back to the card you were last on, if it is on screen. */
+fun Modifier.upInto(target: () -> FocusRequester?): Modifier = onPreviewKeyEvent { e ->
+    e.key == Key.DirectionUp && e.type == KeyEventType.KeyDown && tryFocus(target())
+}
+
+/**
+ * The card to enter [grid] on: the remembered one if it is on screen, else (with [orFirst]) the first card.
+ * [keyOf] turns the grid's item keys into the memory's keys.
+ */
+fun FocusMemory.entryIn(
+    grid: androidx.compose.foundation.lazy.grid.LazyGridState,
+    orFirst: Boolean = true,
+    keyOf: (Any) -> Long? = { it as? Long },
+): FocusRequester? {
+    val onScreen = remembered && grid.layoutInfo.visibleItemsInfo.any { keyOf(it.key) == id }
+    return if (onScreen) restore else if (orFirst) first else null
+}
 
 /** A focusable tile in the house style: gentle lift, accent ring and warm glow when focused. */
 @Composable
@@ -526,21 +617,24 @@ fun MediaRow(
     posterWidth: Dp = 156.dp,
     onClick: (CardData) -> Unit,
 ) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val entry = rememberRowEntry(list)
     Column(Modifier.fillMaxWidth()) {
         // Fixed height: Home places every focused card the same distance under its row's title (RowTitleBand).
         Box(Modifier.height(RowTitleHeight).padding(start = 56.dp), contentAlignment = Alignment.BottomStart) {
             SectionTitle(title, Modifier.padding(bottom = 4.dp))
         }
         RowScrolling { LazyRow(
-            modifier = Modifier.rowFocus(),
+            state = list,
+            modifier = Modifier.rowFocus(entry),
             contentPadding = PaddingValues(horizontal = 56.dp, vertical = RowGlowPadding),
             horizontalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             items(items, key = { it.id }) { c ->
                 val fr = focusFor?.invoke(c, c == items.first()) ?: if (c == items.first()) firstFocus else null
                 val long = onLongClick?.let { { it(c) } }
-                if (wide || c.isEpisode) WideCard(c, { onClick(c) }, focusRequester = fr, onFocus = onFocus, onLongClick = long)
-                else PosterCard(c, { onClick(c) }, width = posterWidth, focusRequester = fr, onFocus = onFocus, onLongClick = long)
+                if (wide || c.isEpisode) WideCard(c, { onClick(c) }, entry.item(c.id), focusRequester = fr, onFocus = onFocus, onLongClick = long)
+                else PosterCard(c, { onClick(c) }, entry.item(c.id), width = posterWidth, focusRequester = fr, onFocus = onFocus, onLongClick = long)
             }
         } }
     }

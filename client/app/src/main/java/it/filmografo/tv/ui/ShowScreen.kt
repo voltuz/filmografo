@@ -53,6 +53,14 @@ fun ShowScreen(nav: Nav, id: Long) {
         val episodes = load(id, season, tick, reload, cacheKey = "season:$id:$season") { Graph.api.season(id, season) }
         var focused by remember { mutableStateOf<Card?>(null) }
         val current = show.seasons.firstOrNull { it.season == season }
+        // Up/Down into these rows: the button you left, the selected season, the episode you were on (else the
+        // first on screen), not whatever sits nearest. Each season's episodes start from the first.
+        val buttons = rememberRowEntry()
+        val seasons = rememberRowEntry().also { it.preferred = season }
+        val episodeList = rememberSaveable(season, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+            androidx.compose.foundation.lazy.LazyListState()
+        }
+        val episodeEntry = rememberRowEntry(episodeList)
 
         Box(Modifier.fillMaxSize()) {
             Backdrop(show.backdrop)
@@ -70,33 +78,34 @@ fun ShowScreen(nav: Nav, id: Long) {
                     Text(text ?: "", color = pal.text.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp).widthIn(max = 820.dp).height(78.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)
-                        .onFocusChanged { if (it.hasFocus) personKey = FocusMemory.NONE }) {
+                        .onFocusChanged { if (it.hasFocus) personKey = FocusMemory.NONE }.rowEntry(buttons)) {
                         show.nextUp?.let { nu ->
                             PillButton("${if (nu.positionMs > 0) Lang.s.resume else Lang.s.play} ${nu.episodeCode}",
-                                { nav.play(nu.id) }, Modifier.focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
+                                { nav.play(nu.id) }, buttons.item("play").focusRequester(playFocus), Icons.Default.PlayArrow, primary = true)
                         }
                         val allSeen = current != null && current.episodeCount > 0 && current.watchedCount == current.episodeCount
                         PillButton(if (allSeen) Lang.s.seasonWatched else Lang.s.markSeasonWatched, {
                             scope.launch { runCatching { Graph.api.setWatched(id, !allSeen, season) }; reload++ }
-                        }, icon = if (allSeen) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = allSeen)
+                        }, buttons.item("seen"), icon = if (allSeen) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, selected = allSeen)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 26.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 26.dp).rowEntry(seasons)) {
                         show.seasons.forEach { s ->
                             PillButton("${s.title}  ${s.watchedCount}/${s.episodeCount}", { season = s.season },
-                                selected = s.season == season)
+                                seasons.item(s.season), selected = s.season == season)
                         }
                     }
                 }
                 when (val e = episodes) {
                     is Load.Ok -> RowScrolling { LazyRow(
-                        modifier = Modifier.rowFocus(),
+                        state = episodeList,
+                        modifier = Modifier.rowFocus(episodeEntry),
                         // Generous top gap: keeps the season pills clear of the episode cards,
                         // which grow and glow on focus.
                         contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 22.dp),
                         horizontalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         items(e.value, key = { it.id }) { ep ->
-                            WideCard(ep, onClick = { nav.item(ep.id) }, width = 320.dp, showShowTitle = false,
+                            WideCard(ep, onClick = { nav.item(ep.id) }, modifier = episodeEntry.item(ep.id), width = 320.dp, showShowTitle = false,
                                 onFocus = { focused = it })
                         }
                     } }
