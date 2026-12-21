@@ -182,6 +182,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     // ---------------------------------------------------------------- loading
     private suspend fun start(itemId: Long, fileId: Long?, fromStart: Boolean, bonusId: Long? = null) {
         ui.loading = true; ui.error = null; ui.upNext = null; ui.controls = false
+        ui.veiled = true
         val d = try { if (bonusId != null) Graph.api.extra(bonusId) else Graph.api.item(itemId) } catch (e: Exception) {
             ui.error = Lang.s.cantLoadTitle(e.message); delay(4000); finish(); return
         }
@@ -216,6 +217,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             delay(1500) // let the TV and the receiver re-lock before audio starts
             awaitHdmiAudio()
         }
+        ui.veiled = false // the TV shows a picture again (or never stopped): now the loading screen
 
         val startMs = if (fromStart) 0L else d.resume?.positionMs ?: 0L
         player.setMediaItem(buildMediaItem(d, f), startMs)

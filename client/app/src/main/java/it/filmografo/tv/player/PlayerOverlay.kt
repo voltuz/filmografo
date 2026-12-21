@@ -101,6 +101,11 @@ class PlayerUi {
     var subtitle by mutableStateOf("")
     var backdrop by mutableStateOf<String?>(null)
     var loading by mutableStateOf(true)
+    /**
+     * Plain black instead of the loading screen while the TV may still change refresh rate: the switch blanks the
+     * TV, and the loading screen showing on both sides of it looked like two starts.
+     */
+    var veiled by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
     var showStats by mutableStateOf(false)
     var stats by mutableStateOf<List<Pair<String, String>>>(emptyList())
@@ -174,7 +179,9 @@ interface PlayerActions {
 @Composable
 fun PlayerOverlay(ui: PlayerUi, actions: PlayerActions) {
     Box(Modifier.fillMaxSize()) {
-        if (ui.loading && ui.error == null) LoadingScreen(ui)
+        if (ui.loading && ui.error == null) {
+            if (ui.veiled) Box(Modifier.fillMaxSize().background(Color.Black)) else LoadingScreen(ui)
+        }
         ui.error?.let {
             Box(Modifier.align(Alignment.Center).widthIn(max = 900.dp).background(pal.surface, CardShape).padding(28.dp)) {
                 Text(it, color = pal.text, style = MaterialTheme.typography.bodyLarge)
