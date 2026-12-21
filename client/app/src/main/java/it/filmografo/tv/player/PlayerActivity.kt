@@ -3,6 +3,7 @@ package it.filmografo.tv.player
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -29,6 +30,8 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioCapabilitiesReceiver
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -75,6 +78,9 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         private const val TIMELINE_TIMEOUT_MS = 1500L
         private const val MAX_SUB_DELAY_MS = 60_000L
         private const val MAX_AUDIO_DELAY_MS = 2_000L
+        /** HDMI must be quiet this long after the last audio failure before the player is rebuilt. */
+        private const val HDMI_SETTLE_MS = 2_000L
+        private const val MAX_AUDIO_REBUILDS = 3
         private const val SYNC_REPEAT_MS = 125L
         /** Holding a skip key: the playhead steps at this pace, not at the remote's raw repeat rate. */
         private const val SCRUB_REPEAT_MS = 125L
@@ -148,6 +154,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         setContentView(root)
 
         buildPlayer()
+        hdmiAudio = AudioCapabilitiesReceiver(this) { onHdmiAudioChanged(it) }.also { it.register() }
         val itemId = intent.getLongExtra(EXTRA_ITEM, -1)
         val fileId = intent.getLongExtra(EXTRA_FILE, -1).takeIf { it > 0 }
         val bonusId = intent.getLongExtra(EXTRA_BONUS, -1).takeIf { it > 0 }
@@ -176,6 +183,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
             .build()
         player.addListener(listener)
         player.addAnalyticsListener(stats)
+        player.addAnalyticsListener(audioWatch)
         playerView.player = player
     }
 
@@ -220,6 +228,7 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
         ui.veiled = false // the TV shows a picture again (or never stopped): now the loading screen
 
         val startMs = if (fromStart) 0L else d.resume?.positionMs ?: 0L
+        audioRebuild?.cancel(); audioRebuilds = 0 // the new file starts with the formats as they are now
         player.setMediaItem(buildMediaItem(d, f), startMs)
         player.prepare()
         player.playWhenReady = true
@@ -261,10 +270,65 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
      */
     private suspend fun awaitHdmiAudio() {
         repeat(16) {
-            val caps = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(this)
-            if (caps.supportsEncoding(C.ENCODING_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3)) return
+            if (receiverPresent(AudioCapabilities.getCapabilities(this))) return
             delay(250)
         }
+    }
+
+    private fun receiverPresent(caps: AudioCapabilities) =
+        caps.supportsEncoding(C.ENCODING_AC3) || caps.supportsEncoding(C.ENCODING_E_AC3)
+
+    // ---------------------------------------------------------------- HDMI resyncs during playback
+    // The TV or receiver can resync HDMI under a loaded film (a mode change, HDR switching on, the TV waking up).
+    // The AudioTrack then dies ("write failed: -6") and Media3 falls back to PCM-only capabilities, which it only
+    // drops again on an HDMI audio broadcast the Shield doesn't always send: Dolby/DTS were decoded instead of
+    // bitstreamed for the rest of the film, and a track Android revived itself could land on the stereo mixer
+    // (5.1 played as 2.0). So once HDMI has been quiet for a moment, the player is rebuilt at the same spot: a fresh
+    // one reads the receiver's real formats and opens a fresh output.
+    private var hdmiAudio: AudioCapabilitiesReceiver? = null
+    private var audioRebuild: Job? = null
+    private var lastHdmiEventAt = 0L
+    private var audioRebuilds = 0
+
+    private val audioWatch = object : AnalyticsListener {
+        override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+            Log.w("HdmiAudio", "audio output failed: ${audioSinkError.message}")
+            if (audioRebuilds >= MAX_AUDIO_REBUILDS) return // something other than a resync: don't loop
+            lastHdmiEventAt = SystemClock.elapsedRealtime()
+            if (audioRebuild?.isActive == true) return
+            audioRebuild = lifecycleScope.launch {
+                while (true) {
+                    delay(250)
+                    val quiet = SystemClock.elapsedRealtime() - lastHdmiEventAt >= HDMI_SETTLE_MS
+                    if (quiet && receiverPresent(AudioCapabilities.getCapabilities(this@PlayerActivity))) break
+                }
+                audioRebuilds++
+                rebuildPlayer()
+            }
+        }
+    }
+
+    private fun onHdmiAudioChanged(caps: AudioCapabilities) {
+        Log.i("HdmiAudio", "receiver formats changed: $caps")
+        if (audioRebuild?.isActive == true) lastHdmiEventAt = SystemClock.elapsedRealtime() // still resyncing
+    }
+
+    /** The same file, position, tracks and play/pause state on a new player. */
+    private fun rebuildPlayer() {
+        val item = player.currentMediaItem ?: return
+        val pos = player.currentPosition
+        val play = player.playWhenReady
+        val params = player.trackSelectionParameters
+        Log.i("HdmiAudio", "HDMI settled: rebuilding the player at ${pos / 1000} s")
+        player.removeListener(listener)
+        player.removeAnalyticsListener(stats)
+        player.removeAnalyticsListener(audioWatch)
+        player.release()
+        buildPlayer()
+        player.trackSelectionParameters = params // the overrides name the same track groups in the reloaded file
+        player.setMediaItem(item, pos)
+        player.prepare()
+        player.playWhenReady = play
     }
 
     private fun computeUpNextAt(d: Detail, f: MediaFile): Long {
@@ -860,6 +924,8 @@ class PlayerActivity : ComponentActivity(), PlayerActions {
     }
 
     override fun onDestroy() {
+        hdmiAudio?.unregister()
+        audioRebuild?.cancel()
         loopJob?.cancel()
         player.release()
         DisplayModes.restore(this)
