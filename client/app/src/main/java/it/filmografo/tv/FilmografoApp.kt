@@ -13,7 +13,7 @@ import it.filmografo.tv.data.Api
 import it.filmografo.tv.data.Prefs
 
 object BuildConfigCompat {
-    const val VERSION = "1.10.6"
+    const val VERSION = "1.10.7"
 }
 
 /** App-wide singletons. */

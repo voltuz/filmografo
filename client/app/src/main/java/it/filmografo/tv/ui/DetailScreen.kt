@@ -219,9 +219,14 @@ private fun DetailContent(nav: Nav, d: Detail, onChanged: () -> Unit) {
     if (pickVersion) {
         VersionDialog(d.files, fileIndex, onPick = { fileIndex = it; pickVersion = false }, onDismiss = { pickVersion = false })
     }
-    if (fromExtras && d.extrasCount > 0) RequestFocusOnce(extrasFocus, d.id, fallback = playFocus)
-    else if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, d.id, fallback = playFocus)
-    else RequestFocusOnce(playFocus, d.id)
+    // One call with a changing target, not one call per case: moving up into the buttons clears fromExtras and
+    // personKey, and a separate call for "none" would start then and pull focus from the button you reached to Play.
+    val returnTo = when {
+        fromExtras && d.extrasCount > 0 -> extrasFocus
+        personKey != FocusMemory.NONE -> personFocus
+        else -> playFocus
+    }
+    RequestFocusOnce(returnTo, d.id, fallback = playFocus)
 }
 
 @Composable

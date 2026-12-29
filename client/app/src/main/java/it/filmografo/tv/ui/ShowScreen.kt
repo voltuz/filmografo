@@ -120,7 +120,7 @@ fun ShowScreen(nav: Nav, id: Long) {
             }
             }
         }
-        if (personKey != FocusMemory.NONE) RequestFocusOnce(personFocus, id, fallback = playFocus)
-        else RequestFocusOnce(playFocus, id)
+        // One call, not one per case: see DetailScreen.
+        RequestFocusOnce(if (personKey != FocusMemory.NONE) personFocus else playFocus, id, fallback = playFocus)
     }
 }
